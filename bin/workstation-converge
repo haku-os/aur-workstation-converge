@@ -54,6 +54,7 @@ WC_REQ_GROUPS="wheel,audio,input,video,kvm,storage,render,adbusers"
 WC_UNLOCK_SECRETS=false
 WC_SECRETS_SCRIPT=""
 WC_SECRETS_ARCHIVE=""
+WC_SDDM_WALLPAPER=""
 
 WC_DOTFILES_DIR=""
 WC_DOTFILES_REPO=""
@@ -114,6 +115,7 @@ Parámetros generales y Capa 01 (Core):
   --unlock-secrets               Fuerza desbloqueo interactivo de secretos (age)
   --secrets-script <path>        Script de desbloqueo de secretos
   --secrets-archive <path>       Archivo .age cifrado de secretos
+  --sddm-wallpaper <path>        Imagen fija portable para el tema SDDM Rice
 
 Capa 02 (Fondos y repos compartidos):
   --dotfiles-dir <dir>           Ruta local del repo de chezmoi
@@ -172,6 +174,7 @@ while [[ $# -gt 0 ]]; do
     --unlock-secrets|--secrets) WC_UNLOCK_SECRETS=true; shift ;;
     --secrets-script) require_flag_val "$1" "$#" "${2:-}"; WC_SECRETS_SCRIPT="$2"; shift 2 ;;
     --secrets-archive) require_flag_val "$1" "$#" "${2:-}"; WC_SECRETS_ARCHIVE="$2"; shift 2 ;;
+    --sddm-wallpaper) require_flag_val "$1" "$#" "${2:-}"; WC_SDDM_WALLPAPER="$2"; shift 2 ;;
     --dotfiles-dir) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_DIR="$2"; shift 2 ;;
     --dotfiles-repo) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_REPO="$2"; shift 2 ;;
     --dotfiles-branch) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_BRANCH="$2"; shift 2 ;;

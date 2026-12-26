@@ -5,46 +5,69 @@
 
 set -euo pipefail
 
+_write_sudo_rule() {
+  local target_rel="$1"
+  local content="$2"
+  local dst tmp_file
+  dst="$(path_join "$target_rel")"
+  tmp_file="$(mktemp "${TMPDIR:-/tmp}/sudoers-rule.XXXXXX")"
+  printf '%s\n' "$content" > "$tmp_file"
+
+  if [[ -f "$dst" ]] && cmp -s "$tmp_file" "$dst"; then
+    rm -f "$tmp_file"
+    return 0
+  fi
+
+  log_change "Regla sudoers: ${dst}"
+  record_change
+  if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+    if is_real_system && command -v visudo >/dev/null 2>&1; then
+      visudo -cf "$tmp_file" >/dev/null
+    fi
+    mkdir -p "$(dirname "$dst")"
+    if is_real_system && [[ $EUID -eq 0 ]]; then
+      install -o root -g root -m 0440 "$tmp_file" "$dst"
+    else
+      install -m 0440 "$tmp_file" "$dst"
+    fi
+  fi
+  rm -f "$tmp_file"
+}
+
 step_01_sudoers() {
   install_managed_file "/etc/sudoers.d/00-omarchy-wheel" "0440" "root:root"
 
-  local assets_sudo="${WC_ASSETS_DIR%/}/etc/sudoers.d"
+  local -a raw_users=() sudo_users=() disp_users=()
   if [[ -n "${WC_ONLY_USER}" ]]; then
-    install_managed_file "/etc/sudoers.d/04_${WC_ONLY_USER}" "0440" "root:root"
-    install_managed_file "/etc/sudoers.d/zz_04_${WC_ONLY_USER}" "0440" "root:root"
-    install_managed_file "/etc/sudoers.d/sddm-rice" "0440" "root:root"
-    install_managed_file "/etc/sudoers.d/vpn" "0440" "root:root"
-  elif [[ -d "$assets_sudo" ]]; then
-    local sf
-    for sf in "$assets_sudo"/*; do
-      [[ -f "$sf" ]] || continue
-      install_managed_file "/etc/sudoers.d/$(basename "$sf")" "0440" "root:root"
-    done
-  fi
-
-  local zz_sudo tmp_zz
-  zz_sudo="$(path_join "etc/sudoers.d/zz_04_${WC_ADMIN_USER}")"
-  tmp_zz="$(mktemp "${TMPDIR:-/tmp}/zz_sudo.XXXXXX")"
-  printf '%s\n' "${WC_ADMIN_USER} ALL=(ALL) NOPASSWD: ALL" "Defaults:${WC_ADMIN_USER} verifypw = any" > "$tmp_zz"
-
-  if [[ -f "$zz_sudo" ]] && cmp -s "$tmp_zz" "$zz_sudo"; then
-    log_ok "Regla sudoers final presente: ${zz_sudo}"
+    raw_users=("${WC_ONLY_USER}")
   else
-    log_change "Regla sudoers final: ${zz_sudo}"
-    record_change
-    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
-      if is_real_system && command -v visudo >/dev/null 2>&1; then
-        visudo -cf "$tmp_zz" >/dev/null
-      fi
-      mkdir -p "$(dirname "$zz_sudo")"
-      if is_real_system && [[ $EUID -eq 0 ]]; then
-        install -o root -g root -m 0440 "$tmp_zz" "$zz_sudo"
-      else
-        install -m 0440 "$tmp_zz" "$zz_sudo"
-      fi
-    fi
+    split_words "${WC_USERS_RAW}" raw_users
   fi
-  rm -f "$tmp_zz"
+  if [[ -n "${WC_ADMIN_USER}" && "${WC_ADMIN_USER}" != "root" ]]; then
+    raw_users+=("${WC_ADMIN_USER}")
+  fi
+
+  if [[ ${#raw_users[@]} -gt 0 ]]; then
+    mapfile -t sudo_users < <(printf '%s\n' "${raw_users[@]}" | sort -u)
+  fi
+
+  local u rule
+  for u in "${sudo_users[@]}"; do
+    [[ -n "$u" ]] || continue
+    rule="$(printf '%s\n%s' "${u} ALL=(ALL) NOPASSWD: ALL" "Defaults:${u} verifypw = any")"
+    _write_sudo_rule "/etc/sudoers.d/04_${u}" "$rule"
+    _write_sudo_rule "/etc/sudoers.d/zz_04_${u}" "$rule"
+  done
+
+  split_words "${WC_DISPOSABLE_USERS_RAW}" disp_users
+  for u in "${disp_users[@]}"; do
+    if [[ "$u" == "guest" ]]; then
+      install_managed_file "/etc/sudoers.d/99_guest-deny" "0440" "root:root"
+      break
+    fi
+  done
+
+  log_ok "Reglas sudoers verificadas para: ${sudo_users[*]:-ninguno}"
 }
 
 step_01_secrets() {
@@ -101,16 +124,105 @@ step_01_hardware() {
   fi
 }
 
-step_01_skel_and_users() {
-  local skel_src="${WC_ASSETS_DIR%/}/etc/skel"
-  if [[ -d "$skel_src" ]]; then
-    local skel_f rel
-    while IFS= read -r -d '' skel_f; do
-      rel="${skel_f#"${WC_ASSETS_DIR%/}"}"
-      install_managed_file "$rel" "0644" "root:root"
-    done < <(find "$skel_src" \( -type f -o -type l \) -print0 2>/dev/null)
+_resolve_password_hashes() {
+  WC_PASS_DESKTOP_HASH=""
+  WC_PASS_VOLATILE_HASH=""
+
+  is_real_system || return 0
+  [[ $EUID -eq 0 ]] || return 0
+
+  local admin_hash=""
+  admin_hash="$(awk -F: -v u="${WC_ADMIN_USER}" '$1 == u { print $2 }' /etc/shadow 2>/dev/null || true)"
+
+  local -a check_users=()
+  if [[ -n "${WC_ONLY_USER}" ]]; then
+    check_users=("${WC_ONLY_USER}")
+  else
+    local -a _u=() _d=()
+    split_words "${WC_USERS_RAW}" _u
+    split_words "${WC_DISPOSABLE_USERS_RAW}" _d
+    check_users=("${_u[@]}" "${_d[@]}")
   fi
 
+  local need_setup=false chk_u
+  for chk_u in "${check_users[@]}"; do
+    [[ -n "$chk_u" ]] || continue
+    if ! id "$chk_u" >/dev/null 2>&1 || [[ "$(passwd -S "$chk_u" 2>/dev/null | awk '{print $2}' || echo "")" != "P" ]]; then
+      need_setup=true
+      break
+    fi
+  done
+
+  if [[ "$need_setup" == false ]]; then
+    return 0
+  fi
+
+  if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false && "${WC_NON_INTERACTIVE}" == false && -t 0 ]]; then
+    local p_desk="" p_desk2="" p_vol="" p_vol2=""
+    read -r -s -p "Contraseña para perfiles de escritorio (Enter = heredar clave de ${WC_ADMIN_USER}): " p_desk
+    echo ""
+    if [[ -n "$p_desk" ]]; then
+      read -r -s -p "Confirma contraseña para perfiles de escritorio: " p_desk2
+      echo ""
+      if [[ "$p_desk" == "$p_desk2" ]]; then
+        WC_PASS_DESKTOP_HASH="$(openssl passwd -6 "$p_desk")"
+      else
+        log_warn "Las contraseñas no coinciden; se hereda el hash de '${WC_ADMIN_USER}'."
+        record_warn
+      fi
+    fi
+
+    if [[ -n "${WC_DISPOSABLE_USERS_RAW}" ]]; then
+      read -r -s -p "Contraseña para perfiles volátiles (Enter = usar la misma): " p_vol
+      echo ""
+      if [[ -n "$p_vol" ]]; then
+        read -r -s -p "Confirma contraseña para perfiles volátiles: " p_vol2
+        echo ""
+        if [[ "$p_vol" == "$p_vol2" ]]; then
+          WC_PASS_VOLATILE_HASH="$(openssl passwd -6 "$p_vol")"
+        else
+          log_warn "Las contraseñas de volátiles no coinciden; se usa la de escritorio."
+          record_warn
+        fi
+      fi
+    fi
+  fi
+
+  [[ -z "$WC_PASS_DESKTOP_HASH" ]] && WC_PASS_DESKTOP_HASH="$admin_hash"
+  [[ -z "$WC_PASS_VOLATILE_HASH" ]] && WC_PASS_VOLATILE_HASH="$WC_PASS_DESKTOP_HASH"
+}
+
+_ensure_user_password() {
+  local user="$1"
+  local hash="$2"
+
+  is_real_system || return 0
+  id "$user" >/dev/null 2>&1 || return 0
+
+  local status
+  status="$(passwd -S "$user" 2>/dev/null | awk '{print $2}' || echo "")"
+  if [[ "$status" == "P" ]]; then
+    return 0
+  fi
+
+  if [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]]; then
+    log_change "Establecer contraseña y desbloquear cuenta '${user}' en SDDM"
+    record_change
+    return 0
+  fi
+
+  if [[ -z "$hash" || "$hash" == "!"* || "$hash" == "*" ]]; then
+    log_warn "No hay hash válido disponible para desbloquear '${user}'."
+    record_warn
+    return 0
+  fi
+
+  log_change "Establecer contraseña y desbloquear cuenta '${user}' en SDDM"
+  record_change
+  usermod -p "$hash" "$user"
+}
+
+step_01_users() {
   if is_real_system && command -v getent >/dev/null 2>&1; then
     if ! getent group adbusers >/dev/null 2>&1; then
       log_change "Crear grupo de sistema 'adbusers'"
@@ -173,6 +285,8 @@ step_01_skel_and_users() {
       record_change
       run_cmd loginctl enable-linger "$wu" || true
     fi
+
+    _ensure_user_password "$wu" "${WC_PASS_DESKTOP_HASH:-}"
   done
 
   log_ok "Perfiles persistentes verificados (${users[*]})."
@@ -234,6 +348,7 @@ step_01_amnesic_users() {
         up_create_user_no_skel "${args[@]}" "$du" || true
       fi
     fi
+    _ensure_user_password "$du" "${WC_PASS_VOLATILE_HASH:-}"
   done
 }
 
@@ -303,6 +418,28 @@ step_01_sddm() {
     fi
     sync_sddm_rice_fonts
   fi
+
+  if [[ -n "${WC_SDDM_WALLPAPER}" ]]; then
+    if [[ ! -f "${WC_SDDM_WALLPAPER}" ]]; then
+      log_warn "Imagen --sddm-wallpaper no encontrada: ${WC_SDDM_WALLPAPER}"
+      record_warn
+    else
+      local wp_dst="${rice_dst}/background.jpg"
+      if [[ -f "$wp_dst" ]] && cmp -s "${WC_SDDM_WALLPAPER}" "$wp_dst"; then
+        log_ok "Fondo SDDM Rice al día: ${wp_dst}"
+      else
+        log_change "Fijar fondo SDDM Rice: ${WC_SDDM_WALLPAPER} -> ${wp_dst}"
+        record_change
+        if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+          mkdir -p "$rice_dst"
+          install -m 0644 "${WC_SDDM_WALLPAPER}" "$wp_dst"
+          if is_real_system && [[ $EUID -eq 0 ]]; then
+            chown root:root "$wp_dst"
+          fi
+        fi
+      fi
+    fi
+  fi
 }
 
 layer_01_run() {
@@ -311,7 +448,8 @@ layer_01_run() {
   step_01_sudoers
   step_01_secrets
   step_01_hardware
-  step_01_skel_and_users
+  _resolve_password_hashes
+  step_01_users
   step_01_amnesic_users
   step_01_sddm
 }
