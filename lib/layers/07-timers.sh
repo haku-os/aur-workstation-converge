@@ -71,12 +71,7 @@ step_07_enable_timers() {
     fi
   done
 
-  if [[ -f /etc/rclone/rclone.conf ]] && ! systemctl is-active --quiet rclone-gdrive-mount.service 2>/dev/null; then
-    log_change "Iniciar rclone-gdrive-mount.service"
-    record_change
-    run_cmd systemctl start rclone-gdrive-mount.service || true
-  fi
-
+  # rclone-gdrive-mount.service es gestionado por 10-storage/run_onchange_after_30 (haku).
   if command -v udevadm >/dev/null 2>&1; then
     run_cmd udevadm control --reload-rules || true
   fi

@@ -172,14 +172,10 @@ step_03_keyring_and_aur() {
 }
 
 step_03_google_dev() {
+  # google-dev-setup se ejecuta en su propio hook de haku (20-google-dev) con los
+  # parámetros reales de google-dev.yaml; aquí solo verificamos su presencia.
   if command -v google-dev-setup >/dev/null 2>&1; then
-    local -a gd_args=(--root "${WC_ROOT}")
-    [[ "${WC_CHECK_ONLY}" == true || "${WC_DRY_RUN}" == true ]] && gd_args+=(--check)
-    log_info "Delegando Java/adbusers/Android SDK a google-dev-setup ${gd_args[*]}"
-    google-dev-setup "${gd_args[@]}" || {
-      log_warn "google-dev-setup devolvió advertencias o error."
-      record_warn
-    }
+    log_ok "google-dev-setup disponible en PATH (ejecución delegada al hook 20-google-dev)."
   else
     log_warn "google-dev-setup no disponible en PATH (paquete google-dev)."
     record_warn
@@ -187,9 +183,7 @@ step_03_google_dev() {
 }
 
 step_03_env_wrappers() {
-  install_managed_file "/etc/environment.d/10-android.conf" "0644" "root:root"
-  install_managed_file "/etc/profile.d/android.sh" "0755" "root:root"
-  install_managed_file "/etc/fish/conf.d/android.fish" "0644" "root:root"
+  # 10-android.conf, android.sh y android.fish son propiedad de shared_dir (Slice 1).
   install_managed_file "/usr/local/bin/fork-docs" "0755" "root:root"
 }
 

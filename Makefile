@@ -28,7 +28,7 @@ test:
 	bash tests/test-cli.sh
 	bash tests/test-user-provisioning.sh
 	@for t in tests/test-layer-*.sh; do \
-		[ -f "$$t" ] && bash "$$t" || true; \
+		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done
 
 check:

@@ -23,11 +23,11 @@ step_02_check_delegated_duos() {
 
 step_02_git_repos() {
   if [[ -n "${WC_DOTFILES_DIR}" && -n "${WC_DOTFILES_REPO}" ]]; then
-    ensure_git_repo "${WC_DOTFILES_REPO}" "${WC_DOTFILES_DIR}" "${WC_DOTFILES_BRANCH}" "" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
+    ensure_git_repo "${WC_DOTFILES_REPO}" "$(path_join "${WC_DOTFILES_DIR}")" "${WC_DOTFILES_BRANCH}" "" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
   fi
 
   if [[ -n "${WC_WALLPAPERS_DIR}" && -n "${WC_WALLPAPERS_REPO}" ]]; then
-    ensure_git_repo "${WC_WALLPAPERS_REPO}" "${WC_WALLPAPERS_DIR}" "${WC_WALLPAPERS_BRANCH}" "" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
+    ensure_git_repo "${WC_WALLPAPERS_REPO}" "$(path_join "${WC_WALLPAPERS_DIR}")" "${WC_WALLPAPERS_BRANCH}" "" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
   fi
 }
 
