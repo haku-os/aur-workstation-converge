@@ -42,18 +42,24 @@ install:
 			find "$(DESTDIR)/usr/share/sddm/themes/rice" -type d -exec chmod 0755 {} +; \
 			find "$(DESTDIR)/usr/share/sddm/themes/rice" -type f -exec chmod 0644 {} +; \
 		fi; \
-		if [ -f "$(DESTDIR)/etc/systemd/system/greetd.service" ]; then \
-			rm -f "$(DESTDIR)/etc/systemd/system/greetd.service"; \
-		fi; \
-		if [ -f "$(DESTDIR)/etc/sudoers.d/vpn" ]; then \
-			rm -f "$(DESTDIR)/etc/sudoers.d/vpn"; \
-		fi; \
-		if [ -f "$(DESTDIR)/usr/local/bin/vpn" ]; then \
-			rm -f "$(DESTDIR)/usr/local/bin/vpn"; \
-		fi; \
-		if [ -f "$(DESTDIR)/etc/systemd/system/vpn-update.service" ] || [ -f "$(DESTDIR)/etc/systemd/system/vpn-update.timer" ]; then \
-			rm -f "$(DESTDIR)/etc/systemd/system/vpn-update.service" "$(DESTDIR)/etc/systemd/system/vpn-update.timer"; \
-		fi; \
+		rm -f \
+			"$(DESTDIR)/etc/systemd/system/greetd.service" \
+			"$(DESTDIR)/etc/sudoers.d/vpn" \
+			"$(DESTDIR)/usr/local/bin/vpn" \
+			"$(DESTDIR)/etc/systemd/system/vpn-update.service" \
+			"$(DESTDIR)/etc/systemd/system/vpn-update.timer" \
+			"$(DESTDIR)/etc/greetd/config.toml" \
+			"$(DESTDIR)/etc/pam.d/su" \
+			"$(DESTDIR)/etc/pam.d/system-login" \
+			"$(DESTDIR)/etc/ufw/before.rules" \
+			"$(DESTDIR)/opt/zen-browser-bin/distribution/policies.json" \
+			"$(DESTDIR)/usr/share/icons/default/index.theme"; \
+		rmdir -p --ignore-fail-on-non-empty \
+			"$(DESTDIR)/etc/greetd" \
+			"$(DESTDIR)/etc/pam.d" \
+			"$(DESTDIR)/etc/ufw" \
+			"$(DESTDIR)/opt/zen-browser-bin/distribution" \
+			"$(DESTDIR)/usr/share/icons/default" 2>/dev/null || true; \
 	fi
 
 test:
