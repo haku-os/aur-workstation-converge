@@ -19,9 +19,41 @@ install:
 	install -Dm644 lib/user-provisioning.sh "$(DESTDIR)$(LIBDIR)/user-provisioning.sh"
 	install -d "$(DESTDIR)$(LIBDIR)/layers"
 	install -m644 lib/layers/*.sh "$(DESTDIR)$(LIBDIR)/layers/"
-	@if [ -d share/system ] && [ -n "$$(ls -A share/system 2>/dev/null)" ]; then \
-		install -d "$(DESTDIR)$(DATADIR)/system"; \
-		cp -a share/system/. "$(DESTDIR)$(DATADIR)/system/"; \
+	@if [ -d share/system ]; then \
+		for top in etc opt usr; do \
+			if [ -d "share/system/$$top" ]; then \
+				install -d "$(DESTDIR)/$$top"; \
+				cp -a "share/system/$$top/." "$(DESTDIR)/$$top/"; \
+			fi; \
+		done; \
+		find "$(DESTDIR)/etc" -type d -exec chmod 0755 {} +; \
+		find "$(DESTDIR)/etc" -type f -exec chmod 0644 {} +; \
+		if [ -f "$(DESTDIR)/etc/profile.d/android.sh" ]; then chmod 0755 "$(DESTDIR)/etc/profile.d/android.sh"; fi; \
+		if [ -f "$(DESTDIR)/etc/ufw/before.rules" ]; then chmod 0640 "$(DESTDIR)/etc/ufw/before.rules"; fi; \
+		if [ -d "$(DESTDIR)/etc/sudoers.d" ]; then \
+			chmod 0750 "$(DESTDIR)/etc/sudoers.d"; \
+			find "$(DESTDIR)/etc/sudoers.d" -type f -exec chmod 0440 {} +; \
+		fi; \
+		if [ -d "$(DESTDIR)/usr/local/bin" ]; then \
+			chmod 0755 "$(DESTDIR)/usr/local/bin"; \
+			find "$(DESTDIR)/usr/local/bin" -type f -exec chmod 0755 {} +; \
+		fi; \
+		if [ -d "$(DESTDIR)/usr/share/sddm/themes/rice" ]; then \
+			find "$(DESTDIR)/usr/share/sddm/themes/rice" -type d -exec chmod 0755 {} +; \
+			find "$(DESTDIR)/usr/share/sddm/themes/rice" -type f -exec chmod 0644 {} +; \
+		fi; \
+		if [ -f "$(DESTDIR)/etc/systemd/system/greetd.service" ]; then \
+			rm -f "$(DESTDIR)/etc/systemd/system/greetd.service"; \
+		fi; \
+		if [ -f "$(DESTDIR)/etc/sudoers.d/vpn" ]; then \
+			rm -f "$(DESTDIR)/etc/sudoers.d/vpn"; \
+		fi; \
+		if [ -f "$(DESTDIR)/usr/local/bin/vpn" ]; then \
+			rm -f "$(DESTDIR)/usr/local/bin/vpn"; \
+		fi; \
+		if [ -f "$(DESTDIR)/etc/systemd/system/vpn-update.service" ] || [ -f "$(DESTDIR)/etc/systemd/system/vpn-update.timer" ]; then \
+			rm -f "$(DESTDIR)/etc/systemd/system/vpn-update.service" "$(DESTDIR)/etc/systemd/system/vpn-update.timer"; \
+		fi; \
 	fi
 
 test:

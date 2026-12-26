@@ -35,8 +35,7 @@ _write_sudo_rule() {
 }
 
 step_01_sudoers() {
-  install_managed_file "/etc/sudoers.d/00-omarchy-wheel" "0440" "root:root"
-
+  # /etc/sudoers.d/00-omarchy-wheel es propiedad del paquete pacman workstation-converge.
   local -a raw_users=() sudo_users=() disp_users=()
   if [[ -n "${WC_ONLY_USER}" ]]; then
     raw_users=("${WC_ONLY_USER}")
