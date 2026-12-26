@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# workstation-converge — Motor modular y parametrizado de convergencia por capas
+# ==============================================================================
+# Ejecuta una o varias capas idempotentes (01, 02, 03, 04, 05, 07).
+# Toda configuración entra por parámetros explícitos; chezmoi u onboard-machine
+# orquestan llamando a este binario.
+# ==============================================================================
+
+set -euo pipefail
+
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname "$SELF_PATH")"
+
+if [[ -d "${SELF_DIR}/../lib/workstation-converge" ]]; then
+  WC_LIB_DIR="${SELF_DIR}/../lib/workstation-converge"
+  WC_DEFAULT_ASSETS="${SELF_DIR}/../share/workstation-converge/system"
+else
+  WC_LIB_DIR="${SELF_DIR}/../lib"
+  WC_DEFAULT_ASSETS="${SELF_DIR}/../share/system"
+fi
+
+# Preferir /zt/.tmp cuando existe y /tmp es un tmpfs pequeño.
+if [[ -z "${TMPDIR:-}" || "${TMPDIR}" == "/tmp" ]]; then
+  RF_TMP_ROOT="${RF_TMP_ROOT:-/zt/.tmp}"
+  if mkdir -p "$RF_TMP_ROOT" 2>/dev/null && [[ -w "$RF_TMP_ROOT" ]]; then
+    export TMPDIR="$RF_TMP_ROOT"
+  fi
+fi
+
+# shellcheck source=../lib/common.sh
+source "${WC_LIB_DIR}/common.sh"
+# shellcheck source=../lib/user-provisioning.sh
+source "${WC_LIB_DIR}/user-provisioning.sh"
+
+# ------------------------------------------------------------------------------
+# Estado explícito parametrizado (sin listas de usuarios ni repos hardcodeadas)
+# ------------------------------------------------------------------------------
+WC_LAYERS_RAW="all"
+WC_ROOT="/"
+WC_DRY_RUN=false
+WC_CHECK_ONLY=false
+WC_NON_INTERACTIVE=false
+WC_ONLY_USER=""
+WC_ADMIN_USER=""
+WC_ASSETS_DIR=""
+[[ -d "$WC_DEFAULT_ASSETS" ]] && WC_ASSETS_DIR="$WC_DEFAULT_ASSETS"
+
+WC_USERS_RAW=""
+WC_DISPOSABLE_USERS_RAW=""
+WC_SHARED_GROUP="wheel"
+WC_REQ_GROUPS="wheel,audio,input,video,kvm,storage,render,adbusers"
+
+WC_UNLOCK_SECRETS=false
+WC_SECRETS_SCRIPT=""
+WC_SECRETS_ARCHIVE=""
+
+WC_DOTFILES_DIR=""
+WC_DOTFILES_REPO=""
+WC_DOTFILES_BRANCH="master"
+WC_DOTFILES_USERS_RAW=""
+
+WC_WALLPAPERS_DIR=""
+WC_WALLPAPERS_REPO=""
+WC_WALLPAPERS_BRANCH="master"
+WC_BACKGROUND_URLS_RAW=""
+
+WC_PACKAGES_FILE=""
+WC_BOOTSTRAP_PKGS_RAW="chezmoi jq"
+WC_MIN_WEBAPPS_VERSION=""
+WC_WEBAPPS_PKGBUILD_DIR=""
+
+WC_BUILD_DIR="/opt/src"
+WC_SKIP_BUILDS=false
+WC_CLAVIS_INSTALLER=""
+WC_HAKU_INSTALLER=""
+WC_ALEXSH_INSTALLER=""
+WC_NYXURI_REPO=""
+WC_NYXURI_BRANCH="personal"
+WC_NYXURI_UPSTREAM=""
+WC_OMARCHY_SRC=""
+
+WC_NVIMS_DIR=""
+WC_NVIMS_REPOS_RAW=""
+
+WC_TIMERS_RAW=""
+WC_OBSOLETE_FORKHUB_CONFS_RAW=""
+
+WC_CHANGES=0
+WC_WARNINGS=0
+
+usage() {
+  cat <<'EOF'
+Uso:
+  workstation-converge [OPCIONES]
+
+Selección de alcance:
+  --layer <id>[,<id>...]         Capas a ejecutar: 01, 02, 03, 04, 05, 07, all (default: all)
+  --only-user <user>             Converge un único perfil de escritorio
+
+Modos de ejecución:
+  --root <prefijo>               Prefijo raíz para pruebas en sandbox (default: /)
+  -n, --dry-run                  Simula cambios sin modificar el sistema
+  --check                        Auditoría de solo lectura (exit 1 si detecta drift)
+  -y, --non-interactive          Ejecución desatendida sin prompts
+
+Parámetros generales y Capa 01 (Core):
+  --admin-user <user>            Usuario administrador invocador
+  --assets-dir <dir>             Directorio de assets de sistema (default: share/system del paquete)
+  --users "<u1 u2...>"           Perfiles persistentes a aprovisionar
+  --disposable-users "<u1...>"   Perfiles volátiles/amnésicos (ej. "guest sandbox")
+  --req-groups <csv>             Grupos suplementarios (default: wheel,audio,input,video,kvm,storage,render,adbusers)
+  --shared-group <grp>           Grupo compartido para repositorios (default: wheel)
+  --unlock-secrets               Fuerza desbloqueo interactivo de secretos (age)
+  --secrets-script <path>        Script de desbloqueo de secretos
+  --secrets-archive <path>       Archivo .age cifrado de secretos
+
+Capa 02 (Fondos y repos compartidos):
+  --dotfiles-dir <dir>           Ruta local del repo de chezmoi
+  --dotfiles-repo <url>          URL git del repo de chezmoi
+  --dotfiles-branch <rama>       Rama del repo de chezmoi (default: master)
+  --wallpapers-dir <dir>         Ruta local del repo de wallpapers
+  --wallpapers-repo <url>        URL git del repo de wallpapers
+  --wallpapers-branch <rama>     Rama del repo de wallpapers (default: master)
+  --background-urls "<u1 u2>"    URLs de fondos globales para /usr/share/backgrounds
+
+Capa 03 (Paquetes, toolchain y Android):
+  --packages-file <json>         Ruta a packages.json (SSoT de chezmoi)
+  --bootstrap-pkgs "<p1 p2>"     Paquetes bootstrap (default: "chezmoi jq")
+  --min-webapps-version <ver>    Versión mínima de ravn-webapps esperada en repo
+  --webapps-pkgbuild-dir <dir>   PKGBUILD fallback para ravn-webapps
+
+Capa 04 (Escritorios y chezmoi):
+  --build-dir <dir>              Directorio de compilación (default: /opt/src)
+  --skip-builds                  Omite compilaciones pesadas
+  --dotfiles-users "<u1 u2>"     Usuarios a los que aplicar chezmoi
+  --clavis-installer <path>      Script instalador de Clavis/Niri
+  --haku-installer <path>        Script instalador de Haku
+  --alexsh-installer <path>      Script instalador de perfil alexsh
+  --nyxuri-repo <url>            URL del fork de Nyxuri
+  --nyxuri-branch <rama>         Rama de Nyxuri (default: personal)
+  --nyxuri-upstream <url>        URL upstream de Nyxuri
+  --omarchy-src <dir>            Ruta fuente de Omarchy para omarchy-test
+
+Capas 05 y 07 (Neovim y timers):
+  --nvims-dir <dir>              Directorio raíz de distribuciones Neovim
+  --nvims-repos "<spec ...>"     Entradas nombre=url[@rama] para clonar en --nvims-dir
+  --timers "<u1 u2...>"          Unidades systemd a habilitar/iniciar
+  --obsolete-forkhub-confs "<f>" Archivos obsoletos en /etc/forkhub/repos.d a retirar
+
+  -h, --help                     Muestra esta ayuda
+EOF
+}
+
+# ------------------------------------------------------------------------------
+# Parseo de argumentos explícitos
+# ------------------------------------------------------------------------------
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; shift 2 ;;
+    --only-user) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_USER="$2"; shift 2 ;;
+    --root) require_flag_val "$1" "$#" "${2:-}"; WC_ROOT="$2"; shift 2 ;;
+    -n|--dry-run) WC_DRY_RUN=true; shift ;;
+    --check) WC_CHECK_ONLY=true; shift ;;
+    -y|--non-interactive|--batch) WC_NON_INTERACTIVE=true; shift ;;
+    --admin-user) require_flag_val "$1" "$#" "${2:-}"; WC_ADMIN_USER="$2"; shift 2 ;;
+    --assets-dir) require_flag_val "$1" "$#" "${2:-}"; WC_ASSETS_DIR="$2"; shift 2 ;;
+    --users) require_flag_val "$1" "$#" "${2:-}"; WC_USERS_RAW="$2"; shift 2 ;;
+    --disposable-users) require_flag_val "$1" "$#" "${2:-}"; WC_DISPOSABLE_USERS_RAW="$2"; shift 2 ;;
+    --req-groups) require_flag_val "$1" "$#" "${2:-}"; WC_REQ_GROUPS="$2"; shift 2 ;;
+    --shared-group) require_flag_val "$1" "$#" "${2:-}"; WC_SHARED_GROUP="$2"; shift 2 ;;
+    --unlock-secrets|--secrets) WC_UNLOCK_SECRETS=true; shift ;;
+    --secrets-script) require_flag_val "$1" "$#" "${2:-}"; WC_SECRETS_SCRIPT="$2"; shift 2 ;;
+    --secrets-archive) require_flag_val "$1" "$#" "${2:-}"; WC_SECRETS_ARCHIVE="$2"; shift 2 ;;
+    --dotfiles-dir) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_DIR="$2"; shift 2 ;;
+    --dotfiles-repo) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_REPO="$2"; shift 2 ;;
+    --dotfiles-branch) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_BRANCH="$2"; shift 2 ;;
+    --wallpapers-dir) require_flag_val "$1" "$#" "${2:-}"; WC_WALLPAPERS_DIR="$2"; shift 2 ;;
+    --wallpapers-repo) require_flag_val "$1" "$#" "${2:-}"; WC_WALLPAPERS_REPO="$2"; shift 2 ;;
+    --wallpapers-branch) require_flag_val "$1" "$#" "${2:-}"; WC_WALLPAPERS_BRANCH="$2"; shift 2 ;;
+    --background-urls) require_flag_val "$1" "$#" "${2:-}"; WC_BACKGROUND_URLS_RAW="$2"; shift 2 ;;
+    --packages-file) require_flag_val "$1" "$#" "${2:-}"; WC_PACKAGES_FILE="$2"; shift 2 ;;
+    --bootstrap-pkgs) require_flag_val "$1" "$#" "${2:-}"; WC_BOOTSTRAP_PKGS_RAW="$2"; shift 2 ;;
+    --min-webapps-version) require_flag_val "$1" "$#" "${2:-}"; WC_MIN_WEBAPPS_VERSION="$2"; shift 2 ;;
+    --webapps-pkgbuild-dir) require_flag_val "$1" "$#" "${2:-}"; WC_WEBAPPS_PKGBUILD_DIR="$2"; shift 2 ;;
+    --build-dir) require_flag_val "$1" "$#" "${2:-}"; WC_BUILD_DIR="$2"; shift 2 ;;
+    --skip-builds) WC_SKIP_BUILDS=true; shift ;;
+    --dotfiles-users) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_USERS_RAW="$2"; shift 2 ;;
+    --clavis-installer) require_flag_val "$1" "$#" "${2:-}"; WC_CLAVIS_INSTALLER="$2"; shift 2 ;;
+    --haku-installer) require_flag_val "$1" "$#" "${2:-}"; WC_HAKU_INSTALLER="$2"; shift 2 ;;
+    --alexsh-installer) require_flag_val "$1" "$#" "${2:-}"; WC_ALEXSH_INSTALLER="$2"; shift 2 ;;
+    --nyxuri-repo) require_flag_val "$1" "$#" "${2:-}"; WC_NYXURI_REPO="$2"; shift 2 ;;
+    --nyxuri-branch) require_flag_val "$1" "$#" "${2:-}"; WC_NYXURI_BRANCH="$2"; shift 2 ;;
+    --nyxuri-upstream) require_flag_val "$1" "$#" "${2:-}"; WC_NYXURI_UPSTREAM="$2"; shift 2 ;;
+    --omarchy-src) require_flag_val "$1" "$#" "${2:-}"; WC_OMARCHY_SRC="$2"; shift 2 ;;
+    --nvims-dir) require_flag_val "$1" "$#" "${2:-}"; WC_NVIMS_DIR="$2"; shift 2 ;;
+    --nvims-repos) require_flag_val "$1" "$#" "${2:-}"; WC_NVIMS_REPOS_RAW="$2"; shift 2 ;;
+    --timers) require_flag_val "$1" "$#" "${2:-}"; WC_TIMERS_RAW="$2"; shift 2 ;;
+    --obsolete-forkhub-confs) require_flag_val "$1" "$#" "${2:-}"; WC_OBSOLETE_FORKHUB_CONFS_RAW="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+      log_err "Opción desconocida: $1"
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+# Validar capas solicitadas
+WC_SELECTED_LAYERS=()
+parse_layers "$WC_LAYERS_RAW" WC_SELECTED_LAYERS
+
+# Resolver admin y home efectivo
+WC_ADMIN_USER="$(resolve_admin_user)"
+WC_ADMIN_HOME="$(resolve_user_home "$WC_ADMIN_USER")"
+
+# En ejecución real sobre /, requerir root salvo --dry-run / --check.
+if is_real_system && [[ "$WC_DRY_RUN" == false && "$WC_CHECK_ONLY" == false && $EUID -ne 0 ]]; then
+  log_err "Se requieren privilegios root para modificar '/'. Usa sudo, --dry-run, --check o --root <prefijo>."
+  exit 1
+fi
+
+# ------------------------------------------------------------------------------
+# Dispatch de capas
+# ------------------------------------------------------------------------------
+for layer_id in "${WC_SELECTED_LAYERS[@]}"; do
+  case "$layer_id" in
+    01)
+      # shellcheck source=../lib/layers/01-core.sh
+      source "${WC_LIB_DIR}/layers/01-core.sh"
+      layer_01_run
+      ;;
+    02)
+      # shellcheck source=../lib/layers/02-wallpapers.sh
+      source "${WC_LIB_DIR}/layers/02-wallpapers.sh"
+      layer_02_run
+      ;;
+    03)
+      # shellcheck source=../lib/layers/03-packages.sh
+      source "${WC_LIB_DIR}/layers/03-packages.sh"
+      layer_03_run
+      ;;
+    04)
+      # shellcheck source=../lib/layers/04-desktops.sh
+      source "${WC_LIB_DIR}/layers/04-desktops.sh"
+      layer_04_run
+      ;;
+    05)
+      # shellcheck source=../lib/layers/05-neovim.sh
+      source "${WC_LIB_DIR}/layers/05-neovim.sh"
+      layer_05_run
+      ;;
+    07)
+      # shellcheck source=../lib/layers/07-timers.sh
+      source "${WC_LIB_DIR}/layers/07-timers.sh"
+      layer_07_run
+      ;;
+  esac
+done
+
+echo ""
+if [[ "$WC_CHECK_ONLY" == true ]]; then
+  log_info "Auditoría completada: ${WC_CHANGES} diferencias, ${WC_WARNINGS} advertencias."
+  (( WC_CHANGES == 0 )) || exit 1
+elif [[ "$WC_DRY_RUN" == true ]]; then
+  log_info "Simulación completada: ${WC_CHANGES} cambios previstos, ${WC_WARNINGS} advertencias."
+else
+  log_ok "Convergencia completada: ${WC_CHANGES} cambios aplicados, ${WC_WARNINGS} advertencias."
+fi

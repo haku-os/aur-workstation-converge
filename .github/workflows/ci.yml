@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar dependencias de verificación
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck acl jq
+      - name: Verificar sintaxis, pruebas e instalación
+        run: |
+          make check
+          make test
+          stage="$(mktemp -d)"
+          make DESTDIR="$stage" install
+          test -x "$stage/usr/bin/workstation-converge"
+          test -f "$stage/usr/lib/workstation-converge/common.sh"
+          test -f "$stage/usr/lib/workstation-converge/user-provisioning.sh"
+          rm -rf "$stage"
