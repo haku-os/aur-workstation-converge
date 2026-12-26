@@ -91,6 +91,12 @@ step_01_secrets() {
     else
       log_ok "Secretos esenciales presentes (usa --unlock-secrets para re-desbloquear)."
     fi
+  elif [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]] && is_real_system; then
+    if [[ ! -f "$rclone_conf" || ! -f "$ssh_key" ]]; then
+      log_err "Faltan secretos esenciales (${rclone_conf} o ${ssh_key}) y no se indicó --secrets-script/--secrets-archive."
+      return 1
+    fi
+    log_ok "Secretos esenciales presentes."
   elif [[ "${WC_UNLOCK_SECRETS}" == true ]]; then
     log_warn "Se pidió --unlock-secrets pero faltan --secrets-script o --secrets-archive válidos."
     record_warn
@@ -290,6 +296,16 @@ step_01_users() {
   done
 
   log_ok "Perfiles persistentes verificados (${users[*]})."
+
+  if is_real_system && [[ -n "${WC_ADMIN_USER}" && "${WC_ADMIN_USER}" != "root" ]] && id "${WC_ADMIN_USER}" >/dev/null 2>&1; then
+    for grp in "${grp_list[@]}"; do
+      if getent group "$grp" >/dev/null 2>&1 && ! id -nG "${WC_ADMIN_USER}" | tr ' ' '\n' | grep -qx "$grp"; then
+        log_change "Añadir administrador '${WC_ADMIN_USER}' al grupo '${grp}'"
+        record_change
+        run_cmd usermod -aG "$grp" "${WC_ADMIN_USER}"
+      fi
+    done
+  fi
 }
 
 step_01_amnesic_users() {
@@ -303,7 +319,44 @@ step_01_amnesic_users() {
   install_managed_file "/etc/pam.d/su" "0644" "root:root"
   install_managed_file "/etc/pam.d/system-login" "0644" "root:root"
   install_managed_file "/etc/ufw/before.rules" "0640" "root:root"
+  if is_real_system && command -v ufw >/dev/null 2>&1 && systemctl is-active --quiet ufw 2>/dev/null; then
+    run_cmd ufw reload >/dev/null 2>&1 || true
+  fi
   install_managed_file "/etc/polkit-1/rules.d/00-guest-block.rules" "0644" "root:root"
+
+  local legacy_uid
+  for legacy_uid in 1007 1008; do
+    local legacy_slice legacy_dropin
+    legacy_slice="$(path_join "etc/systemd/system/user-${legacy_uid}.slice")"
+    legacy_dropin="$(path_join "etc/systemd/system/user@${legacy_uid}.service.d")"
+    if [[ -e "$legacy_slice" || -d "$legacy_dropin" ]]; then
+      log_change "Retirar unidades heredadas del UID ${legacy_uid} (guest/sandbox)"
+      record_change
+      run_cmd rm -f "$legacy_slice"
+      run_cmd rm -rf "$legacy_dropin"
+    fi
+  done
+
+  if is_real_system; then
+    local ann_pair ann_user ann_uid cur_uid ann_home
+    for ann_pair in "guest:1500" "sandbox:1501"; do
+      ann_user="${ann_pair%%:*}"
+      ann_uid="${ann_pair##*:}"
+      if id "$ann_user" >/dev/null 2>&1; then
+        cur_uid="$(id -u "$ann_user")"
+        if [[ "$cur_uid" != "$ann_uid" ]]; then
+          log_change "Migrar cuenta amnésica '${ann_user}' de UID ${cur_uid} a ${ann_uid}"
+          record_change
+          ann_home="$(resolve_user_home "$ann_user")"
+          run_cmd systemctl stop "user@${cur_uid}.service" 2>/dev/null || true
+          run_cmd usermod -u "$ann_uid" "$ann_user"
+          if [[ -n "$ann_home" && -d "$ann_home" ]]; then
+            run_cmd chown -R "${ann_user}:${ann_user}" "$ann_home" || true
+          fi
+        fi
+      fi
+    done
+  fi
 
   local amn_src="${WC_ASSETS_DIR%/}/etc/amnesic-skel"
   if [[ -d "$amn_src" ]]; then
