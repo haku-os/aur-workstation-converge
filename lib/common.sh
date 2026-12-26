@@ -74,6 +74,14 @@ run_cmd() {
     printf '%b[DRY-RUN]%b %s\n' "$WC_C_WARN" "$WC_C_RESET" "$*"
     return 0
   fi
+  if ! is_real_system; then
+    case "${1:-}" in
+      pacman|yay|groupadd|usermod|chgrp)
+        log_warn "sandbox (--root=${WC_ROOT}): se omite comando de host: $*"
+        return 0
+        ;;
+    esac
+  fi
   "$@"
 }
 
@@ -83,6 +91,14 @@ run_as_user() {
   if [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]]; then
     printf '%b[DRY-RUN]%b (as %s) %s\n' "$WC_C_WARN" "$WC_C_RESET" "$user" "$*"
     return 0
+  fi
+  if ! is_real_system; then
+    case "${1:-}" in
+      yay|pacman|makepkg)
+        log_warn "sandbox (--root=${WC_ROOT}): se omite comando de host como ${user}: $*"
+        return 0
+        ;;
+    esac
   fi
   if [[ "${WC_ROOT}" == "/" && $EUID -eq 0 && "$user" != "root" ]]; then
     sudo -u "$user" -H "$@"
@@ -115,8 +131,14 @@ resolve_admin_user() {
 
 resolve_user_home() {
   local user="$1"
+  local home=""
   if is_real_system; then
-    getent passwd "$user" 2>/dev/null | cut -d: -f6 || printf '/home/%s\n' "$user"
+    home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)"
+    if [[ -n "$home" ]]; then
+      printf '%s\n' "$home"
+    else
+      printf '/home/%s\n' "$user"
+    fi
   else
     local passwd_file
     passwd_file="$(path_join "etc/passwd")"

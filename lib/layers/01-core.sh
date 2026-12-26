@@ -227,7 +227,7 @@ step_01_users() {
     if ! getent group adbusers >/dev/null 2>&1; then
       log_change "Crear grupo de sistema 'adbusers'"
       record_change
-      run_cmd groupadd -f adbusers
+      run_cmd groupadd -fr adbusers
     fi
   fi
 
