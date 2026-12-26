@@ -91,17 +91,11 @@ step_01_secrets() {
     else
       log_ok "Secretos esenciales presentes (usa --unlock-secrets para re-desbloquear)."
     fi
-  elif [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]] && is_real_system; then
-    if [[ ! -f "$rclone_conf" || ! -f "$ssh_key" ]]; then
-      log_err "Faltan secretos esenciales (${rclone_conf} o ${ssh_key}) y no se indicó --secrets-script/--secrets-archive."
-      return 1
-    fi
-    log_ok "Secretos esenciales presentes."
   elif [[ "${WC_UNLOCK_SECRETS}" == true ]]; then
     log_warn "Se pidió --unlock-secrets pero faltan --secrets-script o --secrets-archive válidos."
     record_warn
   else
-    log_ok "Sin paquete de secretos especificado; se omite desbloqueo."
+    log_ok "Secretos delegados al dúo externo (aur-secrets); se omite desbloqueo aquí."
   fi
 }
 
