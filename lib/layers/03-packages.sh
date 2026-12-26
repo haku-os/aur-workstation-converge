@@ -191,7 +191,6 @@ step_03_env_wrappers() {
   install_managed_file "/etc/profile.d/android.sh" "0755" "root:root"
   install_managed_file "/etc/fish/conf.d/android.fish" "0644" "root:root"
   install_managed_file "/usr/local/bin/fork-docs" "0755" "root:root"
-  install_managed_file "/usr/local/bin/google-chrome" "0755" "root:root"
 }
 
 layer_03_run() {
