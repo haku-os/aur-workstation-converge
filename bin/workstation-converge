@@ -7,7 +7,7 @@
 # orquestan llamando a este binario.
 # ==============================================================================
 
-set -euo pipefail
+set -Eeuo pipefail
 
 SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 SELF_DIR="$(dirname "$SELF_PATH")"
@@ -15,9 +15,12 @@ SELF_DIR="$(dirname "$SELF_PATH")"
 if [[ -d "${SELF_DIR}/../lib/workstation-converge" ]]; then
   WC_LIB_DIR="${SELF_DIR}/../lib/workstation-converge"
   WC_DEFAULT_ASSETS="${SELF_DIR}/../share/workstation-converge/system"
+  # El paquete instala share/system/etc en /etc.
+  WC_DEFAULT_SUDOERS_CONFIG="/etc/workstation-converge/sudoers.json"
 else
   WC_LIB_DIR="${SELF_DIR}/../lib"
   WC_DEFAULT_ASSETS="${SELF_DIR}/../share/system"
+  WC_DEFAULT_SUDOERS_CONFIG="${SELF_DIR}/../share/system/etc/workstation-converge/sudoers.json"
 fi
 
 # Preferir /zt/.tmp solo al modificar el sistema real (nunca en --root, --check o --dry-run).
@@ -35,11 +38,17 @@ fi
 source "${WC_LIB_DIR}/common.sh"
 # shellcheck source=../lib/user-provisioning.sh
 source "${WC_LIB_DIR}/user-provisioning.sh"
+# shellcheck source=../lib/sudoers.sh
+source "${WC_LIB_DIR}/sudoers.sh"
 
 # ------------------------------------------------------------------------------
 # Estado explícito parametrizado (sin listas de usuarios ni repos hardcodeadas)
 # ------------------------------------------------------------------------------
 WC_LAYERS_RAW="all"
+WC_LAYERS_GIVEN=false
+WC_SUDOERS_ONLY=false
+WC_SUDOERS_CONFIG="${WC_SUDOERS_CONFIG:-$WC_DEFAULT_SUDOERS_CONFIG}"
+WC_SUDOERS_DIR_OVERRIDE=""
 WC_ROOT="/"
 WC_DRY_RUN=false
 WC_CHECK_ONLY=false
@@ -120,6 +129,13 @@ Parámetros generales y Capa 01 (Core):
   --secrets-archive <path>       Archivo .age cifrado de secretos
   --sddm-wallpaper <path>        Imagen fija portable para el tema SDDM Rice
 
+Sudoers (paso 0 y Capa 01):
+  --sudoers-only                 Solo converge sudoers (%wheel y NOPASSWD); no corre el resto de la Capa 01.
+                                 Omite root y las cuentas que todavía no existen. Excluye --layer.
+  --sudoers-dir <dir>            Directorio sudoers.d (default: sudoers.dir de la configuración)
+  --sudoers-config <json>        Configuración de sudoers (default: /etc/workstation-converge/sudoers.json;
+                                 también WC_SUDOERS_CONFIG)
+
 Capa 02 (Fondos y repos compartidos):
   --dotfiles-dir <dir>           Ruta local del repo de chezmoi
   --dotfiles-repo <url>          URL git del repo de chezmoi
@@ -162,7 +178,10 @@ EOF
 # ------------------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; shift 2 ;;
+    --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; WC_LAYERS_GIVEN=true; shift 2 ;;
+    --sudoers-only) WC_SUDOERS_ONLY=true; shift ;;
+    --sudoers-dir) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_DIR_OVERRIDE="$2"; shift 2 ;;
+    --sudoers-config) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_CONFIG="$2"; shift 2 ;;
     --only-user) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_USER="$2"; shift 2 ;;
     --root) require_flag_val "$1" "$#" "${2:-}"; WC_ROOT="$2"; shift 2 ;;
     -n|--dry-run) WC_DRY_RUN=true; shift ;;
@@ -212,9 +231,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$WC_SUDOERS_ONLY" == true && "$WC_LAYERS_GIVEN" == true ]]; then
+  log_err "--sudoers-only no se combina con --layer."
+  exit 2
+fi
+
 # Validar capas solicitadas
 WC_SELECTED_LAYERS=()
 parse_layers "$WC_LAYERS_RAW" WC_SELECTED_LAYERS
+
+register_cleanup
 
 # Resolver admin y home efectivo
 WC_ADMIN_USER="$(resolve_admin_user)"
@@ -227,8 +253,16 @@ if is_real_system && [[ "$WC_DRY_RUN" == false && "$WC_CHECK_ONLY" == false && $
 fi
 
 # ------------------------------------------------------------------------------
-# Dispatch de capas
+# Dispatch: solo sudoers (paso 0) o capas
 # ------------------------------------------------------------------------------
+if [[ "$WC_SUDOERS_ONLY" == true ]]; then
+  echo ""
+  log_info "=== Sudoers: precedencia de %wheel y reglas NOPASSWD ==="
+  # Paso 0: las cuentas que aún no existen las configura la Capa 01 al crearlas.
+  sudoers_converge true
+  WC_SELECTED_LAYERS=()
+fi
+
 for layer_id in "${WC_SELECTED_LAYERS[@]}"; do
   case "$layer_id" in
     01)

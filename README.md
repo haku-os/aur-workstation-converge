@@ -20,6 +20,18 @@ workstation-converge --layer 05 --nvims-dir /z/nvims --nvims-repos "rvim=https:/
 workstation-converge --layer 07 --timers "forkhub.timer niri-update.timer"
 ```
 
+## Sudoers (paso 0)
+
+`--sudoers-only` converge solo sudoers, sin el resto de la Capa 01: deja la regla `%wheel` en un único archivo canónico, retira los archivos heredados que la repetían (por ejemplo `10-installer`) y asegura `04_<user>` y `zz_04_<user>` con `NOPASSWD`. Omite `root` y las cuentas que todavía no existen. Cada archivo se compara antes de mutar, se valida con `visudo -cf` y se instala `0440 root:root`. La Capa 01 usa la misma lógica.
+
+El directorio, los nombres de archivo y el texto de las reglas salen de `/etc/workstation-converge/sudoers.json` (en el repo: `share/system/etc/workstation-converge/sudoers.json`). `--sudoers-config` o `WC_SUDOERS_CONFIG` apuntan a otro archivo, y `--sudoers-dir` reemplaza el directorio.
+
+```bash
+sudo workstation-converge --sudoers-only --users "niri nyxuri" --sudoers-dir /etc/sudoers.d -y
+workstation-converge --sudoers-only --users "niri" --check   # sin root lee con sudo -n
+```
+
+
 ## Pruebas
 
 ```bash
