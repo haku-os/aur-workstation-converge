@@ -299,3 +299,57 @@ parse_layers() {
     esac
   done
 }
+
+# ------------------------------------------------------------------------------
+# Cuentas y temporales
+# ------------------------------------------------------------------------------
+
+# Comprueba si existe una cuenta. En el sistema real consulta passwd con getent
+# (0 existe, 2 no existe; otro código aborta). En sandbox (--root) lee
+# <root>/etc/passwd, así las pruebas no dependen de las cuentas del host.
+user_exists() {
+  local user="$1"
+  local passwd_file=""
+  local status=0
+
+  if is_real_system; then
+    getent passwd "$user" > /dev/null || status=$?
+    case "$status" in
+      0) return 0 ;;
+      2) return 1 ;;
+      *)
+        log_err "getent passwd ${user} falló con código ${status}."
+        exit 1
+        ;;
+    esac
+  fi
+
+  passwd_file="$(path_join "etc/passwd")"
+  [[ -f "$passwd_file" ]] || return 1
+  awk -F: -v u="$user" '$1 == u { found = 1 } END { exit !found }' "$passwd_file"
+}
+
+WC_CLEANUP_FILES=()
+
+# make_temp_file <variable destino> <etiqueta>: crea un temporal y lo registra
+# para que se borre al salir, también cuando la ejecución aborta.
+make_temp_file() {
+  local -n _tmp_out="$1"
+  _tmp_out="$(mktemp "${TMPDIR:-/tmp}/wc-$2.XXXXXX")"
+  WC_CLEANUP_FILES+=("$_tmp_out")
+}
+
+cleanup_temp_files() {
+  local path=""
+  for path in "${WC_CLEANUP_FILES[@]}"; do
+    rm -f -- "$path"
+  done
+}
+
+# EXIT limpia los temporales; INT y TERM salen con su código convencional
+# (130 y 143), y esa salida dispara la limpieza una sola vez.
+register_cleanup() {
+  trap cleanup_temp_files EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}

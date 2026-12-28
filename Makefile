@@ -8,6 +8,7 @@ SHELL_FILES := \
 	bin/$(PKGNAME) \
 	lib/common.sh \
 	lib/user-provisioning.sh \
+	lib/sudoers.sh \
 	lib/layers/*.sh \
 	tests/*.sh
 
@@ -17,6 +18,7 @@ install:
 	install -Dm755 bin/$(PKGNAME) "$(DESTDIR)$(PREFIX)/bin/$(PKGNAME)"
 	install -Dm644 lib/common.sh "$(DESTDIR)$(LIBDIR)/common.sh"
 	install -Dm644 lib/user-provisioning.sh "$(DESTDIR)$(LIBDIR)/user-provisioning.sh"
+	install -Dm644 lib/sudoers.sh "$(DESTDIR)$(LIBDIR)/sudoers.sh"
 	install -d "$(DESTDIR)$(LIBDIR)/layers"
 	install -m644 lib/layers/*.sh "$(DESTDIR)$(LIBDIR)/layers/"
 	@if [ -d share/system ]; then \
@@ -65,6 +67,7 @@ install:
 test:
 	bash tests/test-cli.sh
 	bash tests/test-user-provisioning.sh
+	bash tests/test-sudoers.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done

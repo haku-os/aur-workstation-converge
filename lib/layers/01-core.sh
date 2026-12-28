@@ -3,61 +3,15 @@
 # 01-core.sh — Capa 01: sudoers, secretos, hardware, usuarios y SDDM
 # ==============================================================================
 
-set -euo pipefail
-
-_write_sudo_rule() {
-  local target_rel="$1"
-  local content="$2"
-  local dst tmp_file
-  dst="$(path_join "$target_rel")"
-  tmp_file="$(mktemp "${TMPDIR:-/tmp}/sudoers-rule.XXXXXX")"
-  printf '%s\n' "$content" > "$tmp_file"
-
-  if [[ -f "$dst" ]] && cmp -s "$tmp_file" "$dst"; then
-    rm -f "$tmp_file"
-    return 0
-  fi
-
-  log_change "Regla sudoers: ${dst}"
-  record_change
-  if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
-    if is_real_system && command -v visudo >/dev/null 2>&1; then
-      visudo -cf "$tmp_file" >/dev/null
-    fi
-    mkdir -p "$(dirname "$dst")"
-    if is_real_system && [[ $EUID -eq 0 ]]; then
-      install -o root -g root -m 0440 "$tmp_file" "$dst"
-    else
-      install -m 0440 "$tmp_file" "$dst"
-    fi
-  fi
-  rm -f "$tmp_file"
-}
+set -Eeuo pipefail
 
 step_01_sudoers() {
-  # /etc/sudoers.d/00-omarchy-wheel es propiedad del paquete pacman workstation-converge.
-  local -a raw_users=() sudo_users=() disp_users=()
-  if [[ -n "${WC_ONLY_USER}" ]]; then
-    raw_users=("${WC_ONLY_USER}")
-  else
-    split_words "${WC_USERS_RAW}" raw_users
-  fi
-  if [[ -n "${WC_ADMIN_USER}" && "${WC_ADMIN_USER}" != "root" ]]; then
-    raw_users+=("${WC_ADMIN_USER}")
-  fi
+  # Las cuentas nuevas se crean más adelante en esta capa, así que aquí reciben
+  # sus reglas aunque todavía no existan (root siempre se omite).
+  sudoers_converge false
 
-  if [[ ${#raw_users[@]} -gt 0 ]]; then
-    mapfile -t sudo_users < <(printf '%s\n' "${raw_users[@]}" | sort -u)
-  fi
-
-  local u rule
-  for u in "${sudo_users[@]}"; do
-    [[ -n "$u" ]] || continue
-    rule="$(printf '%s\n%s' "${u} ALL=(ALL) NOPASSWD: ALL" "Defaults:${u} verifypw = any")"
-    _write_sudo_rule "/etc/sudoers.d/04_${u}" "$rule"
-    _write_sudo_rule "/etc/sudoers.d/zz_04_${u}" "$rule"
-  done
-
+  local -a disp_users=()
+  local u
   split_words "${WC_DISPOSABLE_USERS_RAW}" disp_users
   for u in "${disp_users[@]}"; do
     if [[ "$u" == "guest" ]]; then
@@ -65,8 +19,6 @@ step_01_sudoers() {
       break
     fi
   done
-
-  log_ok "Reglas sudoers verificadas para: ${sudo_users[*]:-ninguno}"
 }
 
 step_01_secrets() {

@@ -1,0 +1,14 @@
+{
+  "sudoers": {
+    "dir": "/etc/sudoers.d",
+    "wheel": {
+      "file": "00-omarchy-wheel",
+      "rule": "%wheel ALL=(ALL:ALL) ALL",
+      "legacy_pattern": "^[[:space:]]*%wheel[[:space:]]+ALL=\\(ALL(:ALL)?\\)[[:space:]]+ALL[[:space:]]*$"
+    },
+    "user": {
+      "files": ["04_{user}", "zz_04_{user}"],
+      "rules": ["{user} ALL=(ALL) NOPASSWD: ALL", "Defaults:{user} verifypw = any"]
+    }
+  }
+}
