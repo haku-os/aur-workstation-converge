@@ -24,7 +24,8 @@ echo "================================================================"
 # 1. Actualizar niri-edge
 if [ -d "$SRC_DIR/niri-edge" ]; then
     echo ">> [1/7] Actualizando niri-edge..."
-    as_builder "cd '$SRC_DIR/niri-edge' && { git fetch origin && git merge --ff-only '@{u}'; } || echo 'Advertencia: no se pudo actualizar; se compila la versión local' && cargo build --release"
+    as_builder "cd '$SRC_DIR/niri-edge' && { git fetch origin && git merge --ff-only '@{u}'; } || echo 'Advertencia: no se pudo actualizar; se compila la versión local'"
+    /usr/local/bin/pj-niri-cargo-build.sh --src-dir "$SRC_DIR/niri-edge" --build-user "$BUILD_USER"
     install -Dm755 "$SRC_DIR/niri-edge/target/release/niri" /usr/local/bin/niri
 fi
 
@@ -84,6 +85,26 @@ if [ -d "$SRC_DIR/quickshell-upstream" ]; then
             -DPython3_EXECUTABLE=/usr/bin/python3 \
         && cmake --build build -j\$(nproc)"
     cmake --install "$SRC_DIR/quickshell-upstream/build"
+fi
+
+# 3.3 Actualizar quickshell-hyprland (rama codex/hyprland en /opt/clavis-hyprland)
+# Worktree de $SRC_DIR/quickshell: comparte .git, no toca el checkout de la rama personal.
+if [ -d "$SRC_DIR/quickshell" ]; then
+    echo ">> [3.3/7] Actualizando Clavis Shell Hyprland..."
+    HYPR_DIR="$SRC_DIR/quickshell-hyprland"
+    if [ ! -e "$HYPR_DIR" ]; then
+        as_builder "cd '$SRC_DIR/quickshell' && git worktree add '$HYPR_DIR' hyprland 2>/dev/null || git worktree add '$HYPR_DIR' -b hyprland upstream/codex/hyprland"
+    fi
+    as_builder "cd '$HYPR_DIR' && { git fetch upstream codex/hyprland && git checkout -B hyprland FETCH_HEAD; } || echo 'Advertencia: no se pudo actualizar codex/hyprland; se compila la versión local' \
+        && cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DCMAKE_INSTALL_PREFIX=/opt/clavis-hyprland \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCLAVIS_CONFIG_INSTALL_DIR=/opt/clavis-hyprland/etc/xdg/quickshell/clavis \
+            -DPython3_EXECUTABLE=/usr/bin/python3 \
+        && cmake --build build -j\$(nproc)"
+    cmake --install "$HYPR_DIR/build"
 fi
 
 # 4. Actualizar clavis-fish-theme
