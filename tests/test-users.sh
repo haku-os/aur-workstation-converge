@@ -56,5 +56,28 @@ assert_ok "--users-only --dry-run no escribe /etc/sudoers.d" test ! -e "${TMP_RO
 dry_out2="$("$BIN" --users-only --root "$TMP_ROOT" --check --non-interactive 2>&1)"
 assert_ok "--users-only --check mantiene 0 diferencias sin --users" grep -q '0 diferencias' <<< "$dry_out2"
 
+# 6. Nuevos flags quirúrgicos (C3/C5/C6): --help, exclusión mutua y cero efectos laterales
+for mode in amnesic hardware sddm; do
+  assert_ok "--help expone --${mode}-only" grep -q -- "--${mode}-only" <<< "$help_out"
+  rc=0
+  "$BIN" "--${mode}-only" --layer 01 >/dev/null 2>&1 || rc=$?
+  assert_ok "--${mode}-only con --layer devuelve exit 2" test "$rc" -eq 2
+  rc=0
+  "$BIN" "--${mode}-only" --users-only >/dev/null 2>&1 || rc=$?
+  assert_ok "--${mode}-only con --users-only devuelve exit 2" test "$rc" -eq 2
+done
+
+# 7. --amnesic-only sin --disposable-users es limpio y no toca sudoers/sddm
+amn_out="$("$BIN" --amnesic-only --root "$TMP_ROOT" --check --non-interactive 2>&1)"
+assert_ok "--amnesic-only sin --disposable-users sale 0" grep -q 'Sin usuarios volátiles/amnésicos' <<< "$amn_out"
+assert_ok "--amnesic-only no toca /etc/sudoers.d" test ! -e "${TMP_ROOT}/etc/sudoers.d"
+
+# 8. up_set_disposable_users reemplaza la lista canónica como SSoT
+# shellcheck source=../lib/user-provisioning.sh
+source "${REPO_ROOT}/lib/user-provisioning.sh"
+up_set_disposable_users "tmp-disp-1" "tmp-disp-2"
+assert_ok "up_set_disposable_users reconoce cuenta configurada" up_is_disposable_user "tmp-disp-1"
+assert_ok "up_set_disposable_users ignora lista canónica si hay override" bash -c 'source "'"${REPO_ROOT}"'/lib/user-provisioning.sh"; up_set_disposable_users "only-me"; ! up_is_disposable_user "niri-test"'
+
 echo "Resumen test-users: ${PASS} OK, ${FAIL} FAIL"
 (( FAIL == 0 ))

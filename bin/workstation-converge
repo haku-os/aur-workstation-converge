@@ -46,8 +46,15 @@ source "${WC_LIB_DIR}/sudoers.sh"
 # ------------------------------------------------------------------------------
 WC_LAYERS_RAW="all"
 WC_LAYERS_GIVEN=false
-WC_SUDOERS_ONLY=false
-WC_USERS_ONLY=false
+WC_ONLY_MODE=""
+_set_only_mode() {
+  local mode="$1"
+  if [[ -n "$WC_ONLY_MODE" && "$WC_ONLY_MODE" != "$mode" ]]; then
+    log_err "--${mode}-only no se combina con --${WC_ONLY_MODE}-only."
+    exit 2
+  fi
+  WC_ONLY_MODE="$mode"
+}
 WC_SUDOERS_CONFIG="${WC_SUDOERS_CONFIG:-$WC_DEFAULT_SUDOERS_CONFIG}"
 WC_SUDOERS_DIR_OVERRIDE=""
 WC_ROOT="/"
@@ -133,6 +140,9 @@ Parámetros generales y Capa 01 (Core):
 Sudoers (paso 0 y Capa 01):
   --sudoers-only                 Solo converge sudoers (%wheel y NOPASSWD); no corre el resto de la Capa 01.
   --users-only                   Solo converge usuarios persistentes, homes 0700 sin /etc/skel, grupos y linger.
+  --amnesic-only                 Solo converge usuarios volátiles/amnésicos (PAM, UFW, polkit, plantilla).
+  --hardware-only                Solo converge configuración de hardware (Intel i915 y OCR global).
+  --sddm-only                    Solo converge SDDM (tema Rice, fuentes y sin autologin).
                                  Omite root y las cuentas que todavía no existen. Excluye --layer.
   --sudoers-dir <dir>            Directorio sudoers.d (default: sudoers.dir de la configuración)
   --sudoers-config <json>        Configuración de sudoers (default: /etc/workstation-converge/sudoers.json;
@@ -181,8 +191,11 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; WC_LAYERS_GIVEN=true; shift 2 ;;
-    --sudoers-only) WC_SUDOERS_ONLY=true; shift ;;
-    --users-only) WC_USERS_ONLY=true; shift ;;
+    --sudoers-only) _set_only_mode "sudoers"; shift ;;
+    --users-only) _set_only_mode "users"; shift ;;
+    --amnesic-only) _set_only_mode "amnesic"; shift ;;
+    --hardware-only) _set_only_mode "hardware"; shift ;;
+    --sddm-only) _set_only_mode "sddm"; shift ;;
     --sudoers-dir) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_DIR_OVERRIDE="$2"; shift 2 ;;
     --sudoers-config) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_CONFIG="$2"; shift 2 ;;
     --only-user) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_USER="$2"; shift 2 ;;
@@ -234,16 +247,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$WC_SUDOERS_ONLY" == true && "$WC_LAYERS_GIVEN" == true ]]; then
-  log_err "--sudoers-only no se combina con --layer."
-  exit 2
-fi
-if [[ "$WC_USERS_ONLY" == true && "$WC_LAYERS_GIVEN" == true ]]; then
-  log_err "--users-only no se combina con --layer."
-  exit 2
-fi
-if [[ "$WC_SUDOERS_ONLY" == true && "$WC_USERS_ONLY" == true ]]; then
-  log_err "--users-only no se combina con --sudoers-only."
+if [[ -n "$WC_ONLY_MODE" && "$WC_LAYERS_GIVEN" == true ]]; then
+  log_err "--${WC_ONLY_MODE}-only no se combina con --layer."
   exit 2
 fi
 
@@ -266,16 +271,35 @@ fi
 # ------------------------------------------------------------------------------
 # Dispatch: solo sudoers (paso 0) o capas
 # ------------------------------------------------------------------------------
-if [[ "$WC_SUDOERS_ONLY" == true ]]; then
-  echo ""
-  log_info "=== Sudoers: precedencia de %wheel y reglas NOPASSWD ==="
-  # Paso 0: las cuentas que aún no existen las configura la Capa 01 al crearlas.
-  sudoers_converge true
-  WC_SELECTED_LAYERS=()
-elif [[ "$WC_USERS_ONLY" == true ]]; then
-  # shellcheck source=../lib/layers/01-core.sh
-  source "${WC_LIB_DIR}/layers/01-core.sh"
-  users_only_run
+if [[ -n "$WC_ONLY_MODE" ]]; then
+  case "$WC_ONLY_MODE" in
+    sudoers)
+      echo ""
+      log_info "=== Sudoers: precedencia de %wheel y reglas NOPASSWD ==="
+      # Paso 0: las cuentas que aún no existen las configura la Capa 01 al crearlas.
+      sudoers_converge true
+      ;;
+    users)
+      # shellcheck source=../lib/layers/01-core.sh
+      source "${WC_LIB_DIR}/layers/01-core.sh"
+      users_only_run
+      ;;
+    amnesic)
+      # shellcheck source=../lib/layers/01-core.sh
+      source "${WC_LIB_DIR}/layers/01-core.sh"
+      amnesic_only_run
+      ;;
+    hardware)
+      # shellcheck source=../lib/layers/01-core.sh
+      source "${WC_LIB_DIR}/layers/01-core.sh"
+      hardware_only_run
+      ;;
+    sddm)
+      # shellcheck source=../lib/layers/01-core.sh
+      source "${WC_LIB_DIR}/layers/01-core.sh"
+      sddm_only_run
+      ;;
+  esac
   WC_SELECTED_LAYERS=()
 fi
 

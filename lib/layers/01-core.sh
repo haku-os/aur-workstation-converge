@@ -440,16 +440,46 @@ step_01_sddm() {
   fi
 }
 
+_sync_disposable_users_override() {
+  if [[ -n "${WC_DISPOSABLE_USERS_RAW:-}" ]]; then
+    local -a disp_override=()
+    split_words "${WC_DISPOSABLE_USERS_RAW}" disp_override
+    up_set_disposable_users "${disp_override[@]}"
+  fi
+}
+
+hardware_only_run() {
+  echo ""
+  log_info "=== Hardware: Intel i915 y OCR global ==="
+  step_01_hardware
+}
+
 users_only_run() {
   echo ""
   log_info "=== Usuarios: provisión sin /etc/skel, grupos y linger ==="
+  _sync_disposable_users_override
   _resolve_password_hashes
   step_01_users
+}
+
+amnesic_only_run() {
+  echo ""
+  log_info "=== Usuarios amnésicos: PAM, UFW, polkit y plantilla ==="
+  _sync_disposable_users_override
+  _resolve_password_hashes
+  step_01_amnesic_users
+}
+
+sddm_only_run() {
+  echo ""
+  log_info "=== SDDM: tema Rice, fuentes y sin autologin ==="
+  step_01_sddm
 }
 
 layer_01_run() {
   echo ""
   log_info "=== [Capa 01] Core: sudoers, secretos, hardware, usuarios y SDDM ==="
+  _sync_disposable_users_override
   step_01_sudoers
   step_01_secrets
   step_01_hardware
