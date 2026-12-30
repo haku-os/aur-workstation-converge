@@ -6,6 +6,7 @@ DATADIR := $(PREFIX)/share/$(PKGNAME)
 
 SHELL_FILES := \
 	bin/$(PKGNAME) \
+	bin/workstation-regen-user \
 	lib/common.sh \
 	lib/user-provisioning.sh \
 	lib/sudoers.sh \
@@ -16,6 +17,7 @@ SHELL_FILES := \
 
 install:
 	install -Dm755 bin/$(PKGNAME) "$(DESTDIR)$(PREFIX)/bin/$(PKGNAME)"
+	install -Dm755 bin/workstation-regen-user "$(DESTDIR)$(PREFIX)/bin/workstation-regen-user"
 	install -Dm644 lib/common.sh "$(DESTDIR)$(LIBDIR)/common.sh"
 	install -Dm644 lib/user-provisioning.sh "$(DESTDIR)$(LIBDIR)/user-provisioning.sh"
 	install -Dm644 lib/sudoers.sh "$(DESTDIR)$(LIBDIR)/sudoers.sh"
@@ -69,6 +71,7 @@ test:
 	bash tests/test-user-provisioning.sh
 	bash tests/test-sudoers.sh
 	bash tests/test-users.sh
+	bash tests/test-regen-user.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done

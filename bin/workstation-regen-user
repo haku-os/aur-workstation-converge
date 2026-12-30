@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# workstation-regen-user — Regeneración explícita y segura de homes sin /etc/skel
+# ==============================================================================
+# Preserva estrictamente la cuenta y su UID/GID (prohibido `userdel`).
+# Toda la política de seguridad vive en lib/user-provisioning.sh.
+# ==============================================================================
+
+set -euo pipefail
+
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname "$SELF_PATH")"
+
+if [[ -d "${SELF_DIR}/../lib/workstation-converge" ]]; then
+  WC_LIB_DIR="${SELF_DIR}/../lib/workstation-converge"
+else
+  WC_LIB_DIR="${SELF_DIR}/../lib"
+fi
+
+# shellcheck source=../lib/common.sh
+source "${WC_LIB_DIR}/common.sh"
+# shellcheck source=../lib/user-provisioning.sh
+source "${WC_LIB_DIR}/user-provisioning.sh"
+
+DRY_RUN=false
+FORCE_REGEN=false
+SKIP_BUILDS=false
+BATCH_DISPOSABLE=false
+DISPOSABLE_RAW=""
+ADMIN_USER=""
+REPROVISION_CMD=""
+TARGET_USER=""
+
+if [[ "${FORCE:-0}" == "1" || "${FORCE:-false}" == "true" ]]; then
+  FORCE_REGEN=true
+fi
+
+show_help() {
+  cat <<'EOF'
+Uso:
+  sudo workstation-regen-user [opciones] <usuario>
+  sudo workstation-regen-user --batch --disposable-users "<u1 u2...>" [opciones]
+
+Opciones:
+  --batch                    Regenera el lote completo de cuentas descartables.
+  --disposable-users "<...>" Lista autoritativa de cuentas descartables (SSoT).
+  --admin-user <user>        Cuenta administradora invocadora (protegida).
+  --reprovision-cmd <cmd>    Comando opcional a ejecutar al final del wipe.
+  -f, --force                Omite confirmación [s/N] en perfiles persistentes.
+  -n, --dry-run              Simula sin modificar el sistema.
+  --skip-builds              Reenvía --skip-builds al comando de re-provisión.
+  -h, --help                 Muestra esta ayuda.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --batch|--test-users) BATCH_DISPOSABLE=true; shift ;;
+    --disposable-users) require_flag_val "$1" "$#" "${2:-}"; DISPOSABLE_RAW="$2"; shift 2 ;;
+    --admin-user) require_flag_val "$1" "$#" "${2:-}"; ADMIN_USER="$2"; shift 2 ;;
+    --reprovision-cmd) require_flag_val "$1" "$#" "${2:-}"; REPROVISION_CMD="$2"; shift 2 ;;
+    -f|--force) FORCE_REGEN=true; shift ;;
+    -n|--dry-run) DRY_RUN=true; shift ;;
+    --skip-builds) SKIP_BUILDS=true; shift ;;
+    -h|--help) show_help; exit 0 ;;
+    --) shift; break ;;
+    -*)
+      log_err "Opción desconocida: $1"
+      show_help >&2
+      exit 2
+      ;;
+    *)
+      if [[ -n "$TARGET_USER" ]]; then
+        log_err "Se recibió más de un usuario posicional: '${TARGET_USER}' y '$1'."
+        exit 2
+      fi
+      TARGET_USER="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ $# -gt 0 ]]; then
+  if [[ -n "$TARGET_USER" || $# -gt 1 ]]; then
+    log_err "Se recibió más de un usuario posicional."
+    exit 2
+  fi
+  TARGET_USER="$1"
+fi
+
+if [[ "$BATCH_DISPOSABLE" == true && -n "$TARGET_USER" ]]; then
+  log_err "No combines --batch con un usuario puntual ('${TARGET_USER}')."
+  exit 2
+fi
+if [[ "$BATCH_DISPOSABLE" == false && -z "$TARGET_USER" ]]; then
+  log_err "Debes especificar un usuario o --batch."
+  show_help >&2
+  exit 2
+fi
+
+if [[ "$DRY_RUN" == false && $EUID -ne 0 && "${UP_ALLOW_NON_ROOT:-0}" != "1" ]]; then
+  log_err "Ejecuta este comando con sudo: sudo $0 $*"
+  exit 1
+fi
+
+INVOKING_USER="$(up_resolve_admin_user "$ADMIN_USER")"
+
+declare -a DISP_LIST=()
+if [[ -n "$DISPOSABLE_RAW" ]]; then
+  split_words "$DISPOSABLE_RAW" DISP_LIST
+  up_set_disposable_users "${DISP_LIST[@]}"
+else
+  DISP_LIST=("${UP_DISPOSABLE_USERS[@]}")
+fi
+
+run_reprovision() {
+  [[ -n "$REPROVISION_CMD" ]] || return 0
+  local -a args=()
+  [[ "$DRY_RUN" == true ]] && args+=(--dry-run)
+  [[ "$SKIP_BUILDS" == true ]] && args+=(--skip-builds)
+  log_info "Re-aprovisionando vía ${REPROVISION_CMD} ${args[*]}..."
+  INVOKING_USER="$INVOKING_USER" "$REPROVISION_CMD" "${args[@]}"
+}
+
+if [[ "$BATCH_DISPOSABLE" == true ]]; then
+  if [[ ${#DISP_LIST[@]} -eq 0 ]]; then
+    log_ok "Sin cuentas descartables indicadas (--disposable-users)."
+    exit 0
+  fi
+
+  log_info "Preflight de lote descartable: ${DISP_LIST[*]} (dry-run=${DRY_RUN})..."
+  existing_batch=()
+  active_users=()
+  for u in "${DISP_LIST[@]}"; do
+    if ! id "$u" >/dev/null 2>&1; then
+      log_warn "La cuenta '${u}' aún no existe; se omite del wipe."
+      continue
+    fi
+    if up_is_protected_user "$u" "$INVOKING_USER"; then
+      log_err "BLOQUEADO: '${u}' está protegida; abortando lote."
+      exit 1
+    fi
+    sess_rc=0
+    up_has_active_interactive_session "$u" || sess_rc=$?
+    if [[ "$sess_rc" -eq 0 ]]; then
+      active_users+=("$u")
+    elif [[ "$sess_rc" -ne 1 ]]; then
+      log_err "ABORTAR: no se pudo verificar sesiones activas para '${u}'."
+      exit 1
+    fi
+    existing_batch+=("$u")
+  done
+
+  if [[ ${#active_users[@]} -gt 0 ]]; then
+    log_err "ABORTAR: sesiones interactivas activas en (${active_users[*]}). No se borró ningún home."
+    exit 1
+  fi
+
+  for u in "${existing_batch[@]}"; do
+    wipe_args=(--disposable --admin "$INVOKING_USER")
+    [[ "$DRY_RUN" == true ]] && wipe_args+=(--dry-run)
+    up_wipe_and_recreate_home "${wipe_args[@]}" "$u"
+  done
+
+  run_reprovision
+  log_ok "Regeneración del lote descartable completada (dry-run=${DRY_RUN})."
+  exit 0
+fi
+
+wipe_args=(--admin "$INVOKING_USER")
+[[ "$DRY_RUN" == true ]] && wipe_args+=(--dry-run)
+[[ "$FORCE_REGEN" == true ]] && wipe_args+=(--force)
+up_wipe_and_recreate_home "${wipe_args[@]}" "$TARGET_USER"
+run_reprovision
+log_ok "Regeneración de '${TARGET_USER}' completada (dry-run=${DRY_RUN})."
