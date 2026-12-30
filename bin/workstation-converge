@@ -47,6 +47,7 @@ source "${WC_LIB_DIR}/sudoers.sh"
 WC_LAYERS_RAW="all"
 WC_LAYERS_GIVEN=false
 WC_SUDOERS_ONLY=false
+WC_USERS_ONLY=false
 WC_SUDOERS_CONFIG="${WC_SUDOERS_CONFIG:-$WC_DEFAULT_SUDOERS_CONFIG}"
 WC_SUDOERS_DIR_OVERRIDE=""
 WC_ROOT="/"
@@ -131,6 +132,7 @@ Parámetros generales y Capa 01 (Core):
 
 Sudoers (paso 0 y Capa 01):
   --sudoers-only                 Solo converge sudoers (%wheel y NOPASSWD); no corre el resto de la Capa 01.
+  --users-only                   Solo converge usuarios persistentes, homes 0700 sin /etc/skel, grupos y linger.
                                  Omite root y las cuentas que todavía no existen. Excluye --layer.
   --sudoers-dir <dir>            Directorio sudoers.d (default: sudoers.dir de la configuración)
   --sudoers-config <json>        Configuración de sudoers (default: /etc/workstation-converge/sudoers.json;
@@ -180,6 +182,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; WC_LAYERS_GIVEN=true; shift 2 ;;
     --sudoers-only) WC_SUDOERS_ONLY=true; shift ;;
+    --users-only) WC_USERS_ONLY=true; shift ;;
     --sudoers-dir) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_DIR_OVERRIDE="$2"; shift 2 ;;
     --sudoers-config) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_CONFIG="$2"; shift 2 ;;
     --only-user) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_USER="$2"; shift 2 ;;
@@ -235,6 +238,14 @@ if [[ "$WC_SUDOERS_ONLY" == true && "$WC_LAYERS_GIVEN" == true ]]; then
   log_err "--sudoers-only no se combina con --layer."
   exit 2
 fi
+if [[ "$WC_USERS_ONLY" == true && "$WC_LAYERS_GIVEN" == true ]]; then
+  log_err "--users-only no se combina con --layer."
+  exit 2
+fi
+if [[ "$WC_SUDOERS_ONLY" == true && "$WC_USERS_ONLY" == true ]]; then
+  log_err "--users-only no se combina con --sudoers-only."
+  exit 2
+fi
 
 # Validar capas solicitadas
 WC_SELECTED_LAYERS=()
@@ -260,6 +271,11 @@ if [[ "$WC_SUDOERS_ONLY" == true ]]; then
   log_info "=== Sudoers: precedencia de %wheel y reglas NOPASSWD ==="
   # Paso 0: las cuentas que aún no existen las configura la Capa 01 al crearlas.
   sudoers_converge true
+  WC_SELECTED_LAYERS=()
+elif [[ "$WC_USERS_ONLY" == true ]]; then
+  # shellcheck source=../lib/layers/01-core.sh
+  source "${WC_LIB_DIR}/layers/01-core.sh"
+  users_only_run
   WC_SELECTED_LAYERS=()
 fi
 
