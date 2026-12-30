@@ -53,6 +53,10 @@ step_04_desktop_installers() {
     [[ "${WC_SKIP_BUILDS}" == true ]] && alex_args+=(--skip-builds)
     log_info "Delegando en ${WC_ALEXSH_INSTALLER}"
     INVOKING_USER="${WC_ADMIN_USER}" bash "${WC_ALEXSH_INSTALLER}" "${alex_args[@]}"
+  elif should_manage_user "alexsh"; then
+    # shellcheck source=../desktops/alexsh.sh
+    source "${WC_LIB_DIR}/desktops/alexsh.sh"
+    alexsh_run
   fi
 }
 

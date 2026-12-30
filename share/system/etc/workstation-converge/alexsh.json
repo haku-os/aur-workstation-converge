@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "user": "alexsh",
+    "repo_dir": "quickshell-dots",
+    "repo_url": "https://github.com/rf-2027/quickshell-dots.git",
+    "branch": "personal",
+    "upstream": "https://github.com/alexsh-coder/quickshell-dots.git"
+  },
+  "packages": {
+    "repo": [
+      "hypridle", "hyprpolkitagent", "hyprsunset", "hyprpicker",
+      "hyprland-qt-support", "polkit-qt6",
+      "awww", "matugen", "kconfig", "cava", "playerctl", "cliphist", "kitty",
+      "python-pillow", "python-gobject", "python-numpy", "at-spi2-core",
+      "sing-box", "librsync", "simdutf", "speedtest-cli",
+      "ttf-cascadia-code-nerd", "ttf-material-symbols-variable", "noto-fonts-emoji",
+      "wl-clipboard", "brightnessctl", "grim", "slurp", "imagemagick",
+      "starship", "fastfetch", "jq", "socat", "curl", "libnotify", "ffmpeg", "unzip",
+      "dolphin", "telegram-desktop", "spotify-launcher", "zen-browser-bin",
+      "intel-gpu-tools", "libva-utils"
+    ],
+    "aur": [
+      "mpvpaper",
+      "maplemono-ttf",
+      "elio-bin"
+    ]
+  },
+  "symlinks": [
+    ".config/hypr:.config/hypr",
+    ".config/quickshell:.config/quickshell",
+    ".config/fastfetch:.config/fastfetch",
+    ".config/kitty:.config/kitty",
+    ".config/starship.toml:.config/starship.toml",
+    ".config/spotify-launcher.conf:.config/spotify-launcher.conf",
+    ".local/share/applications/spotify-launcher.desktop:.local/share/applications/spotify-launcher.desktop",
+    ".local/share/applications/geometry-dash.desktop:.local/share/applications/geometry-dash.desktop",
+    ".local/share/icons/Suru++-Extra:.local/share/icons/Suru++-Extra",
+    ".local/bin/pixfetch:.local/bin/pixfetch",
+    ".local/bin/reddit-prep:.local/bin/reddit-prep",
+    ".local/bin/tn:.local/bin/tn",
+    ".bashrc:.bashrc"
+  ]
+}
