@@ -41,6 +41,10 @@ step_04_desktop_installers() {
     [[ -n "${WC_ONLY_USER}" ]] && args+=(--user "${WC_ONLY_USER}")
     log_info "Delegando en ${WC_CLAVIS_INSTALLER}"
     INVOKING_USER="${WC_ADMIN_USER}" BUILD_DIR="${WC_BUILD_DIR}" bash "${WC_CLAVIS_INSTALLER}" "${args[@]}"
+  elif [[ -z "${WC_ONLY_USER}" || "${WC_ONLY_USER}" == niri* ]]; then
+    # shellcheck source=../desktops/clavis.sh
+    source "${WC_LIB_DIR}/desktops/clavis.sh"
+    clavis_run
   fi
 
   if should_manage_user "alexsh" && [[ -n "${WC_ALEXSH_INSTALLER}" && -x "${WC_ALEXSH_INSTALLER}" ]]; then
