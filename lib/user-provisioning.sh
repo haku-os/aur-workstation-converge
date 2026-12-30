@@ -27,7 +27,7 @@ if [[ -n "${_LIB_USER_PROVISIONING_LOADED:-}" ]]; then
 fi
 _LIB_USER_PROVISIONING_LOADED=1
 
-# Lote canónico de cuentas desechables / de prueba
+# Lote canónico de cuentas desechables / de prueba (fallback si no se pasa --disposable-users)
 readonly UP_DISPOSABLE_USERS=(
   "niri-test"
   "niri-upstream"
@@ -35,6 +35,13 @@ readonly UP_DISPOSABLE_USERS=(
   "nyxuri-upstream"
   "omarchy-test"
 )
+# Lista parametrizada opcional (SSoT desde workstation.yaml -> --disposable-users)
+UP_DISPOSABLE_USERS_OVERRIDE=()
+
+# Define la lista autoritativa de cuentas desechables (reemplaza UP_DISPOSABLE_USERS).
+up_set_disposable_users() {
+  UP_DISPOSABLE_USERS_OVERRIDE=("$@")
+}
 
 # Variables configurables (útiles también como costuras de prueba)
 UP_HOME_ROOT="${UP_HOME_ROOT:-/home}"
@@ -70,10 +77,18 @@ _up_validate_username() {
   return 0
 }
 
-# Devuelve 0 si el usuario pertenece al lote desechable canónico; 1 en caso contrario.
+# Devuelve 0 si el usuario pertenece al lote desechable configurado (o canónico); 1 en caso contrario.
 up_is_disposable_user() {
   local target="$1"
   local u
+  if [[ ${#UP_DISPOSABLE_USERS_OVERRIDE[@]} -gt 0 ]]; then
+    for u in "${UP_DISPOSABLE_USERS_OVERRIDE[@]}"; do
+      if [[ "$u" == "$target" ]]; then
+        return 0
+      fi
+    done
+    return 1
+  fi
   for u in "${UP_DISPOSABLE_USERS[@]}"; do
     if [[ "$u" == "$target" ]]; then
       return 0
