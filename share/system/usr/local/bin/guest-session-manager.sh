@@ -85,7 +85,7 @@ if [[ -n "${PAM_USER:-}" ]]; then
             exit 0
             ;;
         close_session)
-            active_sessions=$(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$TARGET_USER" "$3 == u {print $1}" | wc -l)
+            active_sessions=$(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$TARGET_USER" '$3 == u {print $1}' | wc -l)
             if [[ $active_sessions -le 1 ]]; then
                 stop_session
             fi
