@@ -76,6 +76,7 @@ test:
 	bash tests/test-users.sh
 	bash tests/test-regen-user.sh
 	bash tests/test-clavis.sh
+	bash tests/test-alexsh.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done
