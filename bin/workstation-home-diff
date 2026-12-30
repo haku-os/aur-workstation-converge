@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# workstation-home-diff — Snapshots Btrfs y diff reproducible de $HOME (*-test)
+# ==============================================================================
+# Rescate limpio de los subcomandos snapshot y diff de piloto-home.sh:
+# - Solo opera sobre usuarios desechables *-test en /home/<usuario>.
+# - Sin dotbare, sin ravn-home-*, sin rutas hardcodeadas de usuario.
+# - diff ignora ruido volátil (.cache, state, Trash, historiales, logs, sockets).
+# ==============================================================================
+set -Eeuo pipefail
+
+CALLER_USER="${SUDO_USER:-${USER:-$(id -un)}}"
+CALLER_HOME="$(getent passwd "$CALLER_USER" 2>/dev/null | cut -d: -f6 || echo "${HOME}")"
+
+TARGET_USER=""
+TARGET_HOME=""
+SNAP_DIR=""
+STATE_DIR="${CALLER_HOME}/.local/state/workstation-home-diff"
+FORCE_SNAPSHOT=0
+DRY_RUN=0
+USE_SUDO=1
+
+DIFF_EXCLUDES=(
+  "-x" ".cache"
+  "-x" "state"
+  "-x" "Trash"
+  "-x" ".bash_history"
+  "-x" ".zsh_history"
+  "-x" "*history*"
+  "-x" "*.hist"
+  "-x" "*.log"
+  "-x" "*.sock"
+  "-x" "*.lock"
+  "-x" "*.pid"
+  "-x" "*.swp"
+  "-x" "*~"
+  "-x" "*.tmp"
+)
+
+log()       { printf '==> %s\n' "$*"; }
+log_error() { printf 'ERROR: %s\n' "$*" >&2; }
+
+run_priv() {
+  if [[ "$EUID" -eq 0 || "$USE_SUDO" -eq 0 ]]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
+usage() {
+  cat <<'EOF'
+Uso:
+  workstation-home-diff snapshot <etiqueta> --user <usuario-test> [opciones]
+  workstation-home-diff diff <origen_a> <origen_b> [--user <usuario-test>] [opciones]
+
+Opciones:
+  -u, --user <usuario>      Usuario desechable (*-test) objetivo
+  -s, --snap-dir <dir>      Directorio de snapshots (default: /home/.<usuario>-snaps)
+      --state-dir <dir>     Directorio para reportes Markdown de diff
+      --force-snapshot      Sobrescribe un snapshot existente con la misma etiqueta
+      --no-sudo             No invoca sudo (útil para fixtures locales/tests)
+      --dry-run             Simula sin modificar el sistema
+  -h, --help                Muestra esta ayuda
+EOF
+}
+
+validar_usuario_test() {
+  local u="$1"
+  if [[ -z "$u" ]]; then
+    log_error "Debes especificar un usuario con --user <usuario> (ej. niri-test)."
+    exit 1
+  fi
+  if [[ ! "$u" =~ ^[a-zA-Z0-9._-]+-test$ ]]; then
+    log_error "Operación rechazada: '${u}' no termina en '-test'."
+    exit 1
+  fi
+  if ! id "$u" >/dev/null 2>&1; then
+    log_error "El usuario '${u}' no existe en el sistema."
+    exit 1
+  fi
+  TARGET_HOME="$(getent passwd "$u" | cut -d: -f6)"
+  if [[ "$TARGET_HOME" != "/home/${u}" ]]; then
+    log_error "El HOME de '${u}' debe estar en /home/${u} (detectado: '${TARGET_HOME}')."
+    exit 1
+  fi
+  if [[ -z "$SNAP_DIR" ]]; then
+    SNAP_DIR="/home/.${u}-snaps"
+  fi
+}
+
+asegurar_state_dir() {
+  [[ -d "$STATE_DIR" ]] && return 0
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "[DRY-RUN] Crearía directorio de estado en ${STATE_DIR}"
+    return 0
+  fi
+  mkdir -p "$STATE_DIR"
+  chmod 700 "$STATE_DIR"
+  if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "root" && "$EUID" -eq 0 ]]; then
+    chown -R "${CALLER_USER}:${CALLER_USER}" "$STATE_DIR"
+  fi
+}
+
+es_subvolumen() {
+  run_priv btrfs subvolume show "$1" >/dev/null 2>&1
+}
+
+resolver_ruta_snap() {
+  local ruta="$1"
+  if [[ -e "$ruta" ]] || run_priv test -e "$ruta" 2>/dev/null; then
+    printf '%s\n' "$ruta"
+    return 0
+  fi
+  if [[ -n "$SNAP_DIR" ]]; then
+    if [[ -e "${SNAP_DIR}/${ruta}" ]] || run_priv test -e "${SNAP_DIR}/${ruta}" 2>/dev/null; then
+      printf '%s\n' "${SNAP_DIR}/${ruta}"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$ruta"
+}
+
+cmd_snapshot() {
+  local etiqueta="${1:-}"
+  validar_usuario_test "$TARGET_USER"
+  asegurar_state_dir
+
+  if [[ -z "$etiqueta" ]]; then
+    log_error "Debes especificar una etiqueta para el snapshot."
+    exit 1
+  fi
+  if [[ "$etiqueta" == */* || "$etiqueta" == "." || "$etiqueta" == ".." ]]; then
+    log_error "Etiqueta de snapshot inválida: '${etiqueta}'."
+    exit 1
+  fi
+
+  local target_snap="${SNAP_DIR}/${etiqueta}"
+  log "[snapshot] Verificando '${target_snap}'..."
+
+  if [[ -e "$target_snap" ]] || run_priv test -e "$target_snap" 2>/dev/null; then
+    if [[ "$FORCE_SNAPSHOT" -eq 1 ]]; then
+      log "[snapshot] Reemplazando snapshot existente (--force-snapshot)..."
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        log "[DRY-RUN] Eliminaría ${target_snap} y recrearía snapshot read-only de ${TARGET_HOME}"
+        return 0
+      fi
+      if es_subvolumen "$target_snap"; then
+        run_priv btrfs subvolume delete "$target_snap"
+      else
+        run_priv rm -rf "$target_snap"
+      fi
+    else
+      log "[snapshot] '${target_snap}' ya existe; omitiendo (idempotente)."
+      return 0
+    fi
+  fi
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "[DRY-RUN] Crearía snapshot read-only: btrfs subvolume snapshot -r ${TARGET_HOME} ${target_snap}"
+    return 0
+  fi
+
+  if ! run_priv test -d "$SNAP_DIR"; then
+    run_priv mkdir -p "$SNAP_DIR"
+    run_priv chmod 700 "$SNAP_DIR"
+  fi
+  run_priv btrfs subvolume snapshot -r "$TARGET_HOME" "$target_snap"
+  log "[snapshot] Creado: ${target_snap}"
+}
+
+cmd_diff() {
+  local origen_a="${1:-}"
+  local origen_b="${2:-}"
+
+  if [[ -n "$TARGET_USER" ]]; then
+    validar_usuario_test "$TARGET_USER"
+  fi
+  asegurar_state_dir
+
+  if [[ -z "$origen_a" || -z "$origen_b" ]]; then
+    log_error "Uso: diff <origen_a> <origen_b> [--user <usuario-test>]"
+    exit 1
+  fi
+
+  local ruta_a ruta_b
+  ruta_a="$(resolver_ruta_snap "$origen_a")"
+  ruta_b="$(resolver_ruta_snap "$origen_b")"
+
+  log "[diff] A: ${ruta_a}"
+  log "[diff] B: ${ruta_b}"
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "[DRY-RUN] Simulación de diff entre ${ruta_a} y ${ruta_b}"
+    return 0
+  fi
+
+  if ! run_priv test -e "$ruta_a"; then
+    log_error "La ruta o snapshot A no existe: ${ruta_a}"
+    exit 1
+  fi
+  if ! run_priv test -e "$ruta_b"; then
+    log_error "La ruta o snapshot B no existe: ${ruta_b}"
+    exit 1
+  fi
+
+  local ts label_a label_b report_file raw_output
+  ts="$(date +%Y%m%d-%H%M%S)"
+  label_a="$(basename "$ruta_a")"
+  label_b="$(basename "$ruta_b")"
+  report_file="${STATE_DIR}/diff-${label_a}-vs-${label_b}-${ts}.md"
+
+  raw_output="$(run_priv diff -r --no-dereference --brief "${DIFF_EXCLUDES[@]}" "$ruta_a" "$ruta_b" 2>&1 || true)"
+
+  local only_a=() only_b=() differ=() special=() line
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    if [[ "$line" =~ ^"Only in ${ruta_a}" ]]; then
+      only_a+=("${line#"Only in "}")
+    elif [[ "$line" =~ ^"Only in ${ruta_b}" ]]; then
+      only_b+=("${line#"Only in "}")
+    elif [[ "$line" =~ ^"Files ".*" differ" ]]; then
+      differ+=("$line")
+    else
+      special+=("$line")
+    fi
+  done <<< "$raw_output"
+
+  # shellcheck disable=SC2016 # literal Markdown backticks and $HOME
+  {
+    printf '# Reporte de Diff de $HOME\n\n'
+    printf -- '- **Fecha:** %s\n' "$(date "+%Y-%m-%d %H:%M:%S %Z")"
+    printf -- '- **Origen A:** `%s`\n' "$ruta_a"
+    printf -- '- **Origen B:** `%s`\n' "$ruta_b"
+    printf -- '- **Exclusiones:** `.cache`, `state`, `Trash`, `*history*`, `*.hist`, `*.log`, `*.sock`, `*.lock`, `*.pid`, `*.swp`, `*~`, `*.tmp`\n\n'
+    printf '## Resumen\n\n'
+    printf '| Métrica | Cantidad |\n'
+    printf '| --- | ---: |\n'
+    printf '| Exclusivos de A | %d |\n' "${#only_a[@]}"
+    printf '| Exclusivos de B | %d |\n' "${#only_b[@]}"
+    printf '| Modificados | %d |\n' "${#differ[@]}"
+    printf '| Especiales | %d |\n\n' "${#special[@]}"
+    if ((${#only_a[@]} > 0)); then
+      printf '## Solo en A\n\n'
+      printf -- '- `%s`\n' "${only_a[@]}"
+      printf '\n'
+    fi
+    if ((${#only_b[@]} > 0)); then
+      printf '## Solo en B\n\n'
+      printf -- '- `%s`\n' "${only_b[@]}"
+      printf '\n'
+    fi
+    if ((${#differ[@]} > 0)); then
+      printf '## Archivos modificados\n\n'
+      printf -- '- `%s`\n' "${differ[@]}"
+      printf '\n'
+    fi
+    if ((${#special[@]} > 0)); then
+      printf '## Diferencias especiales\n\n'
+      printf -- '- `%s`\n' "${special[@]}"
+      printf '\n'
+    fi
+  } > "$report_file"
+
+  if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "root" && "$EUID" -eq 0 ]]; then
+    chown "${CALLER_USER}:${CALLER_USER}" "$report_file"
+  fi
+  log "[diff] Reporte escrito en: ${report_file}"
+}
+
+main() {
+  local subcmd=""
+  local positionals=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      snapshot|diff)
+        if [[ -z "$subcmd" ]]; then
+          subcmd="$1"
+        else
+          positionals+=("$1")
+        fi
+        shift
+        ;;
+      -u|--user)
+        [[ $# -ge 2 ]] || { log_error "Falta argumento para $1"; exit 2; }
+        TARGET_USER="$2"
+        shift 2
+        ;;
+      -s|--snap-dir)
+        [[ $# -ge 2 ]] || { log_error "Falta argumento para $1"; exit 2; }
+        SNAP_DIR="$2"
+        shift 2
+        ;;
+      --state-dir)
+        [[ $# -ge 2 ]] || { log_error "Falta argumento para $1"; exit 2; }
+        STATE_DIR="$2"
+        shift 2
+        ;;
+      --force-snapshot)
+        FORCE_SNAPSHOT=1
+        shift
+        ;;
+      --no-sudo)
+        USE_SUDO=0
+        shift
+        ;;
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      --)
+        shift
+        positionals+=("$@")
+        break
+        ;;
+      -*)
+        log_error "Opción desconocida: $1"
+        usage >&2
+        exit 2
+        ;;
+      *)
+        positionals+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  case "$subcmd" in
+    snapshot) cmd_snapshot "${positionals[0]:-}" ;;
+    diff)     cmd_diff "${positionals[0]:-}" "${positionals[1]:-}" ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"
