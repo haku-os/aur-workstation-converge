@@ -96,6 +96,11 @@ WC_SKIP_BUILDS=false
 WC_CLAVIS_INSTALLER=""
 WC_HAKU_INSTALLER=""
 WC_ALEXSH_INSTALLER=""
+WC_CLAVIS_MANIFEST=""
+WC_QUICKSHELL_BRANCH=""
+WC_QUICKSHELL_SRC=""
+WC_INSTALL_PREFIX=""
+WC_CLAVIS_CONFIG_DIR=""
 WC_NYXURI_REPO=""
 WC_NYXURI_BRANCH="personal"
 WC_NYXURI_UPSTREAM=""
@@ -143,6 +148,7 @@ Sudoers (paso 0 y Capa 01):
   --amnesic-only                 Solo converge usuarios volátiles/amnésicos (PAM, UFW, polkit, plantilla).
   --hardware-only                Solo converge configuración de hardware (Intel i915 y OCR global).
   --sddm-only                    Solo converge SDDM (tema Rice, fuentes y sin autologin).
+  --clavis-only                  Solo converge Clavis / Haku Shell (nativo desde clavis.json).
                                  Omite root y las cuentas que todavía no existen. Excluye --layer.
   --sudoers-dir <dir>            Directorio sudoers.d (default: sudoers.dir de la configuración)
   --sudoers-config <json>        Configuración de sudoers (default: /etc/workstation-converge/sudoers.json;
@@ -167,7 +173,12 @@ Capa 04 (Escritorios y chezmoi):
   --build-dir <dir>              Directorio de compilación (default: /opt/src)
   --skip-builds                  Omite compilaciones pesadas
   --dotfiles-users "<u1 u2>"     Usuarios a los que aplicar chezmoi
-  --clavis-installer <path>      Script instalador de Clavis/Niri
+  --clavis-installer <path>      Script instalador externo de Clavis/Niri (opcional; nativo por defecto)
+  --clavis-manifest <json>       Manifiesto clavis.json (repos, paquetes, perfiles)
+  --quickshell-branch <rama>     Rama de quickshell (default: clavis.json -> personal)
+  --quickshell-src <dir>         Ruta local/worktree de quickshell
+  --install-prefix <ruta>        Prefijo cmake de Clavis/Haku (default: /usr)
+  --clavis-config-dir <ruta>     Directorio de config de Clavis/Haku
   --haku-installer <path>        Script instalador de Haku
   --alexsh-installer <path>      Script instalador de perfil alexsh
   --nyxuri-repo <url>            URL del fork de Nyxuri
@@ -196,6 +207,7 @@ while [[ $# -gt 0 ]]; do
     --amnesic-only) _set_only_mode "amnesic"; shift ;;
     --hardware-only) _set_only_mode "hardware"; shift ;;
     --sddm-only) _set_only_mode "sddm"; shift ;;
+    --clavis-only) _set_only_mode "clavis"; shift ;;
     --sudoers-dir) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_DIR_OVERRIDE="$2"; shift 2 ;;
     --sudoers-config) require_flag_val "$1" "$#" "${2:-}"; WC_SUDOERS_CONFIG="$2"; shift 2 ;;
     --only-user) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_USER="$2"; shift 2 ;;
@@ -228,6 +240,11 @@ while [[ $# -gt 0 ]]; do
     --skip-builds) WC_SKIP_BUILDS=true; shift ;;
     --dotfiles-users) require_flag_val "$1" "$#" "${2:-}"; WC_DOTFILES_USERS_RAW="$2"; shift 2 ;;
     --clavis-installer) require_flag_val "$1" "$#" "${2:-}"; WC_CLAVIS_INSTALLER="$2"; shift 2 ;;
+    --clavis-manifest) require_flag_val "$1" "$#" "${2:-}"; WC_CLAVIS_MANIFEST="$2"; shift 2 ;;
+    --quickshell-branch) require_flag_val "$1" "$#" "${2:-}"; WC_QUICKSHELL_BRANCH="$2"; shift 2 ;;
+    --quickshell-src) require_flag_val "$1" "$#" "${2:-}"; WC_QUICKSHELL_SRC="$2"; shift 2 ;;
+    --install-prefix) require_flag_val "$1" "$#" "${2:-}"; WC_INSTALL_PREFIX="$2"; shift 2 ;;
+    --clavis-config-dir) require_flag_val "$1" "$#" "${2:-}"; WC_CLAVIS_CONFIG_DIR="$2"; shift 2 ;;
     --haku-installer) require_flag_val "$1" "$#" "${2:-}"; WC_HAKU_INSTALLER="$2"; shift 2 ;;
     --alexsh-installer) require_flag_val "$1" "$#" "${2:-}"; WC_ALEXSH_INSTALLER="$2"; shift 2 ;;
     --nyxuri-repo) require_flag_val "$1" "$#" "${2:-}"; WC_NYXURI_REPO="$2"; shift 2 ;;
@@ -298,6 +315,11 @@ if [[ -n "$WC_ONLY_MODE" ]]; then
       # shellcheck source=../lib/layers/01-core.sh
       source "${WC_LIB_DIR}/layers/01-core.sh"
       sddm_only_run
+      ;;
+    clavis)
+      # shellcheck source=../lib/desktops/clavis.sh
+      source "${WC_LIB_DIR}/desktops/clavis.sh"
+      clavis_run
       ;;
   esac
   WC_SELECTED_LAYERS=()

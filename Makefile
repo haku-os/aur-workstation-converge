@@ -11,6 +11,7 @@ SHELL_FILES := \
 	lib/user-provisioning.sh \
 	lib/sudoers.sh \
 	lib/layers/*.sh \
+	lib/desktops/*.sh \
 	tests/*.sh
 
 .PHONY: install test check
@@ -23,6 +24,8 @@ install:
 	install -Dm644 lib/sudoers.sh "$(DESTDIR)$(LIBDIR)/sudoers.sh"
 	install -d "$(DESTDIR)$(LIBDIR)/layers"
 	install -m644 lib/layers/*.sh "$(DESTDIR)$(LIBDIR)/layers/"
+	install -d "$(DESTDIR)$(LIBDIR)/desktops"
+	install -m644 lib/desktops/*.sh "$(DESTDIR)$(LIBDIR)/desktops/"
 	@if [ -d share/system ]; then \
 		for top in etc opt usr; do \
 			if [ -d "share/system/$$top" ]; then \
@@ -72,6 +75,7 @@ test:
 	bash tests/test-sudoers.sh
 	bash tests/test-users.sh
 	bash tests/test-regen-user.sh
+	bash tests/test-clavis.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done
