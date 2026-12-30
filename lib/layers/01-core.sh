@@ -223,7 +223,7 @@ step_01_users() {
         fi
       fi
       for grp in "${grp_list[@]}"; do
-        if getent group "$grp" >/dev/null 2>&1 && ! id -nG "$wu" | tr ' ' '\n' | grep -qx "$grp"; then
+        if getent group "$grp" >/dev/null 2>&1 && ! grep -qx "$grp" < <(id -nG "$wu" | tr ' ' '\n'); then
           log_change "Añadir '${wu}' al grupo '${grp}'"
           record_change
           run_cmd usermod -aG "$grp" "$wu"
@@ -244,7 +244,7 @@ step_01_users() {
 
   if is_real_system && [[ -n "${WC_ADMIN_USER}" && "${WC_ADMIN_USER}" != "root" ]] && id "${WC_ADMIN_USER}" >/dev/null 2>&1; then
     for grp in "${grp_list[@]}"; do
-      if getent group "$grp" >/dev/null 2>&1 && ! id -nG "${WC_ADMIN_USER}" | tr ' ' '\n' | grep -qx "$grp"; then
+      if getent group "$grp" >/dev/null 2>&1 && ! grep -qx "$grp" < <(id -nG "${WC_ADMIN_USER}" | tr ' ' '\n'); then
         log_change "Añadir administrador '${WC_ADMIN_USER}' al grupo '${grp}'"
         record_change
         run_cmd usermod -aG "$grp" "${WC_ADMIN_USER}"
@@ -438,6 +438,13 @@ step_01_sddm() {
       fi
     fi
   fi
+}
+
+users_only_run() {
+  echo ""
+  log_info "=== Usuarios: provisión sin /etc/skel, grupos y linger ==="
+  _resolve_password_hashes
+  step_01_users
 }
 
 layer_01_run() {

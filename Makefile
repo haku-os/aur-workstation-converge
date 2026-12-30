@@ -68,6 +68,7 @@ test:
 	bash tests/test-cli.sh
 	bash tests/test-user-provisioning.sh
 	bash tests/test-sudoers.sh
+	bash tests/test-users.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done
