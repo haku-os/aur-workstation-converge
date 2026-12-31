@@ -84,7 +84,8 @@ assert_ok "--help expone --linger-users" grep -q -- '--linger-users' <<< "$help_
 AUDIO_ROOT="$(mktemp -d)"
 mkdir -p "${AUDIO_ROOT}/usr/lib/systemd/user"
 : > "${AUDIO_ROOT}/usr/lib/systemd/user/fluidsynth.service"
-assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" env AUDIO_ROOT="$AUDIO_ROOT" REPO_ROOT="$REPO_ROOT" bash -c '
+# shellcheck disable=SC2034,SC2329
+_test_audio_guard() (
   WC_ROOT="${AUDIO_ROOT}"
   WC_DRY_RUN=false
   WC_CHECK_ONLY=false
@@ -94,6 +95,7 @@ assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" env 
   record_change() { WC_CHANGES=$((WC_CHANGES + 1)); }
   path_join() { printf "%s/%s" "${WC_ROOT%/}" "${1#/}"; }
   is_real_system() { return 1; }
+  # shellcheck source=../lib/layers/01-core.sh
   source "${REPO_ROOT}/lib/layers/01-core.sh"
   step_01_audio_guard
   [[ -L "${WC_ROOT}/etc/systemd/user/fluidsynth.service" ]] &&
@@ -102,7 +104,8 @@ assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" env 
   WC_CHANGES=0
   step_01_audio_guard
   [[ "$WC_CHANGES" -eq 0 ]]
-'
+)
+assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" _test_audio_guard
 rm -rf "$AUDIO_ROOT"
 
 echo "Resumen test-users: ${PASS} OK, ${FAIL} FAIL"
