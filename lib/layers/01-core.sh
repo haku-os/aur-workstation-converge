@@ -231,10 +231,18 @@ step_01_users() {
       done
     fi
 
-    if [[ ! -f "/var/lib/systemd/linger/${wu}" ]]; then
-      log_change "Habilitar systemd linger para '${wu}'"
-      record_change
-      run_cmd loginctl enable-linger "$wu" || true
+    if [[ -n "${WC_LINGER_USERS_RAW:-}" ]]; then
+      local -a linger_users=()
+      local lu want_linger=false
+      split_words "${WC_LINGER_USERS_RAW}" linger_users
+      for lu in "${linger_users[@]}"; do
+        [[ "$lu" == "$wu" ]] && want_linger=true && break
+      done
+      if [[ "$want_linger" == true && ! -f "/var/lib/systemd/linger/${wu}" ]]; then
+        log_change "Habilitar systemd linger para '${wu}' (solicitado en --linger-users)"
+        record_change
+        run_cmd loginctl enable-linger "$wu" || true
+      fi
     fi
 
     _ensure_user_password "$wu" "${WC_PASS_DESKTOP_HASH:-}"
@@ -476,9 +484,33 @@ sddm_only_run() {
   step_01_sddm
 }
 
+step_01_audio_guard() {
+  local unit_src unit_mask target_dir
+  unit_src="$(path_join "usr/lib/systemd/user/fluidsynth.service")"
+  unit_mask="$(path_join "etc/systemd/user/fluidsynth.service")"
+  if [[ ! -e "$unit_src" && ! -L "$unit_mask" ]]; then
+    return 0
+  fi
+  if [[ -L "$unit_mask" && "$(readlink "$unit_mask")" == "/dev/null" ]]; then
+    log_ok "fluidsynth.service ya enmascarado globalmente."
+    return 0
+  fi
+  log_change "Enmascarar fluidsynth.service globalmente (/etc/systemd/user/fluidsynth.service -> /dev/null)"
+  record_change
+  if [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]]; then
+    return 0
+  fi
+  target_dir="$(dirname "$unit_mask")"
+  mkdir -p "$target_dir"
+  ln -sfn /dev/null "$unit_mask"
+  if is_real_system && command -v systemctl >/dev/null 2>&1; then
+    systemctl --global mask fluidsynth.service >/dev/null 2>&1 || true
+  fi
+}
+
 layer_01_run() {
   echo ""
-  log_info "=== [Capa 01] Core: sudoers, secretos, hardware, usuarios y SDDM ==="
+  log_info "=== [Capa 01] Core: sudoers, secretos, hardware, usuarios, audio y SDDM ==="
   _sync_disposable_users_override
   step_01_sudoers
   step_01_secrets
@@ -486,5 +518,6 @@ layer_01_run() {
   _resolve_password_hashes
   step_01_users
   step_01_amnesic_users
+  step_01_audio_guard
   step_01_sddm
 }
