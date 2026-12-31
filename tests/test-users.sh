@@ -79,5 +79,34 @@ up_set_disposable_users "tmp-disp-1" "tmp-disp-2"
 assert_ok "up_set_disposable_users reconoce cuenta configurada" up_is_disposable_user "tmp-disp-1"
 assert_ok "up_set_disposable_users ignora lista canónica si hay override" bash -c 'source "'"${REPO_ROOT}"'/lib/user-provisioning.sh"; up_set_disposable_users "only-me"; ! up_is_disposable_user "niri-test"'
 
+# 9. --help expone --linger-users (opt-in) y step_01_audio_guard enmascara fluidsynth.service idempotentemente
+assert_ok "--help expone --linger-users" grep -q -- '--linger-users' <<< "$help_out"
+AUDIO_ROOT="$(mktemp -d)"
+mkdir -p "${AUDIO_ROOT}/usr/lib/systemd/user"
+: > "${AUDIO_ROOT}/usr/lib/systemd/user/fluidsynth.service"
+# shellcheck disable=SC2034,SC2329
+_test_audio_guard() (
+  WC_ROOT="${AUDIO_ROOT}"
+  WC_DRY_RUN=false
+  WC_CHECK_ONLY=false
+  WC_CHANGES=0
+  log_ok() { :; }
+  log_change() { :; }
+  record_change() { WC_CHANGES=$((WC_CHANGES + 1)); }
+  path_join() { printf "%s/%s" "${WC_ROOT%/}" "${1#/}"; }
+  is_real_system() { return 1; }
+  # shellcheck source=../lib/layers/01-core.sh
+  source "${REPO_ROOT}/lib/layers/01-core.sh"
+  step_01_audio_guard
+  [[ -L "${WC_ROOT}/etc/systemd/user/fluidsynth.service" ]] &&
+  [[ "$(readlink "${WC_ROOT}/etc/systemd/user/fluidsynth.service")" == "/dev/null" ]] &&
+  [[ "$WC_CHANGES" -eq 1 ]]
+  WC_CHANGES=0
+  step_01_audio_guard
+  [[ "$WC_CHANGES" -eq 0 ]]
+)
+assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" _test_audio_guard
+rm -rf "$AUDIO_ROOT"
+
 echo "Resumen test-users: ${PASS} OK, ${FAIL} FAIL"
 (( FAIL == 0 ))

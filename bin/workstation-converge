@@ -68,6 +68,7 @@ WC_ASSETS_DIR=""
 
 WC_USERS_RAW=""
 WC_DISPOSABLE_USERS_RAW=""
+WC_LINGER_USERS_RAW=""
 WC_SHARED_GROUP="wheel"
 WC_REQ_GROUPS="wheel,audio,input,video,kvm,storage,render,adbusers"
 
@@ -136,6 +137,7 @@ Parámetros generales y Capa 01 (Core):
   --assets-dir <dir>             Directorio de assets de sistema (default: share/system del paquete)
   --users "<u1 u2...>"           Perfiles persistentes a aprovisionar
   --disposable-users "<u1...>"   Perfiles volátiles/amnésicos (ej. "guest sandbox")
+  --linger-users "<u1 u2...>"    Perfiles con systemd linger (opt-in; default: ninguno)
   --req-groups <csv>             Grupos suplementarios (default: wheel,audio,input,video,kvm,storage,render,adbusers)
   --shared-group <grp>           Grupo compartido para repositorios (default: wheel)
   --unlock-secrets               Fuerza desbloqueo interactivo de secretos (age)
@@ -145,7 +147,7 @@ Parámetros generales y Capa 01 (Core):
 
 Sudoers (paso 0 y Capa 01):
   --sudoers-only                 Solo converge sudoers (%wheel y NOPASSWD); no corre el resto de la Capa 01.
-  --users-only                   Solo converge usuarios persistentes, homes 0700 sin /etc/skel, grupos y linger.
+  --users-only                   Solo converge usuarios persistentes, homes 0700 sin /etc/skel, grupos y linger (opt-in vía --linger-users).
   --amnesic-only                 Solo converge usuarios volátiles/amnésicos (PAM, UFW, polkit, plantilla).
   --hardware-only                Solo converge configuración de hardware (Intel i915 y OCR global).
   --sddm-only                    Solo converge SDDM (tema Rice, fuentes y sin autologin).
@@ -223,6 +225,7 @@ while [[ $# -gt 0 ]]; do
     --assets-dir) require_flag_val "$1" "$#" "${2:-}"; WC_ASSETS_DIR="$2"; shift 2 ;;
     --users) require_flag_val "$1" "$#" "${2:-}"; WC_USERS_RAW="$2"; shift 2 ;;
     --disposable-users) require_flag_val "$1" "$#" "${2:-}"; WC_DISPOSABLE_USERS_RAW="$2"; shift 2 ;;
+    --linger-users) require_flag_val "$1" "$#" "${2:-}"; WC_LINGER_USERS_RAW="$2"; shift 2 ;;
     --req-groups) require_flag_val "$1" "$#" "${2:-}"; WC_REQ_GROUPS="$2"; shift 2 ;;
     --shared-group) require_flag_val "$1" "$#" "${2:-}"; WC_SHARED_GROUP="$2"; shift 2 ;;
     --unlock-secrets|--secrets) WC_UNLOCK_SECRETS=true; shift ;;
