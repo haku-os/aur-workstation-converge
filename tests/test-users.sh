@@ -84,8 +84,8 @@ assert_ok "--help expone --linger-users" grep -q -- '--linger-users' <<< "$help_
 AUDIO_ROOT="$(mktemp -d)"
 mkdir -p "${AUDIO_ROOT}/usr/lib/systemd/user"
 : > "${AUDIO_ROOT}/usr/lib/systemd/user/fluidsynth.service"
-assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" bash -c '
-  WC_ROOT="'"${AUDIO_ROOT}"'"
+assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" env AUDIO_ROOT="$AUDIO_ROOT" REPO_ROOT="$REPO_ROOT" bash -c '
+  WC_ROOT="${AUDIO_ROOT}"
   WC_DRY_RUN=false
   WC_CHECK_ONLY=false
   WC_CHANGES=0
@@ -94,7 +94,7 @@ assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" bash
   record_change() { WC_CHANGES=$((WC_CHANGES + 1)); }
   path_join() { printf "%s/%s" "${WC_ROOT%/}" "${1#/}"; }
   is_real_system() { return 1; }
-  source "'"${REPO_ROOT}"'/lib/layers/01-core.sh"
+  source "${REPO_ROOT}/lib/layers/01-core.sh"
   step_01_audio_guard
   [[ -L "${WC_ROOT}/etc/systemd/user/fluidsynth.service" ]] &&
   [[ "$(readlink "${WC_ROOT}/etc/systemd/user/fluidsynth.service")" == "/dev/null" ]] &&
