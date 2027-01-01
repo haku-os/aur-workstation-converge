@@ -149,29 +149,13 @@ clavis_ensure_quickshell_worktree() {
   fi
 }
 
-clavis_build_components() {
-  if [[ "${WC_SKIP_BUILDS}" == true ]]; then
-    log_ok "Compilaciones de Clavis omitidas (--skip-builds)."
-    return 0
-  fi
-
-  local cfg_dst niri_dst
-  cfg_dst="$(path_join "${WC_CLAVIS_CONFIG_DIR}")"
+clavis_build_shared() {
+  local niri_dst
   niri_dst="$(path_join "usr/local/bin/niri")"
-
-  if ! is_real_system; then
-    if [[ ! -d "$cfg_dst" ]]; then
-      log_change "Compilar e instalar Clavis Shell (${WC_QUICKSHELL_BRANCH}) en ${WC_INSTALL_PREFIX} (sandbox)"
-      record_change
-    else
-      log_ok "Clavis Shell (${cfg_dst}) presente en sandbox."
-    fi
-    return 0
-  fi
 
   install_managed_file "/usr/bin/pj-niri-cargo-build.sh" "0755" "root:root"
 
-  local url branch upstream dir
+  local key url branch upstream dir
   for key in niri_edge key_cli clavis_fish_theme my_zsh_prompt; do
     url="$(_clavis_repo_field "$key" url)"
     branch="$(_clavis_repo_field "$key" branch)"
@@ -201,36 +185,103 @@ clavis_build_components() {
   else
     log_ok "niri-edge ya instalado en /usr/local/bin/niri."
   fi
+}
 
-  clavis_ensure_quickshell_worktree
-  if [[ ! -d "$cfg_dst" ]]; then
-    log_change "Compilar e instalar Clavis Shell (${WC_QUICKSHELL_BRANCH}) en ${WC_INSTALL_PREFIX}"
-    record_change
-    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false && -d "${WC_QUICKSHELL_SRC}" ]]; then
-      (
-        cd "${WC_QUICKSHELL_SRC}"
-        run_as_user "${WC_ADMIN_USER}" /usr/bin/python3 scripts/release.py bundle-resources --cache /tmp/clavis-cache || true
-        run_as_user "${WC_ADMIN_USER}" cmake -S . -B build -G Ninja \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_TESTING=OFF \
-          -DCMAKE_INSTALL_PREFIX="${WC_INSTALL_PREFIX}" \
-          -DCMAKE_INSTALL_LIBDIR=lib \
-          -DCLAVIS_CONFIG_INSTALL_DIR="${WC_CLAVIS_CONFIG_DIR}" \
-          -DPython3_EXECUTABLE=/usr/bin/python3
-        run_as_user "${WC_ADMIN_USER}" cmake --build build -j"$(nproc)"
-        cmake --install build
-      )
+clavis_ensure_variant_source() {
+  local source="$1" branch="$2" remote="$3" url
+  if [[ -e "$source/.git" ]]; then
+    return 0
+  fi
+  case "$remote" in
+    origin) url="$(_clavis_repo_field quickshell url)" ;;
+    upstream) url="$(_clavis_repo_field quickshell upstream)" ;;
+    *) log_err "Remoto de Clavis no válido: $remote"; return 2 ;;
+  esac
+  [[ -n "$url" ]] || { log_err "Falta la URL de Quickshell para $remote."; return 2; }
+  log_change "Clonar Quickshell (${branch}) -> ${source}"
+  record_change
+  run_as_user "${WC_ADMIN_USER}" git clone --origin "$remote" --single-branch --branch "$branch" -- "$url" "$source"
+}
+
+clavis_build_quickshell() {
+  local source="$1" branch="$2" prefix="$3" config="$4" remote="${5:-}" destination
+  destination="$(path_join "$config")"
+  if is_real_system; then
+    if [[ -n "$remote" ]]; then
+      clavis_ensure_variant_source "$source" "$branch" "$remote"
+    else
+      clavis_ensure_quickshell_worktree
     fi
-  else
-    log_ok "Clavis Shell ya instalado en ${WC_CLAVIS_CONFIG_DIR}."
+  fi
+  if [[ -r "$destination/shell.qml" ]]; then
+    log_ok "Clavis Shell ya instalado en ${destination}."
+    return 0
+  fi
+
+  if ! is_real_system; then
+    log_change "Compilar e instalar Clavis Shell (${branch}) en ${prefix} (sandbox)"
+    record_change
+    return 0
+  fi
+  log_change "Compilar e instalar Clavis Shell (${branch}) en ${prefix}"
+  record_change
+  if [[ "$WC_DRY_RUN" == true || "$WC_CHECK_ONLY" == true ]]; then
+    return 0
+  fi
+  (
+    cd "$source"
+    if [[ -f scripts/release.py ]]; then
+      run_as_user "$WC_ADMIN_USER" /usr/bin/python3 scripts/release.py bundle-resources --cache /tmp/clavis-cache || true
+    fi
+    run_as_user "$WC_ADMIN_USER" cmake -S . -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF \
+      -DCMAKE_INSTALL_PREFIX="$prefix" \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCLAVIS_CONFIG_INSTALL_DIR="$config" \
+      -DPython3_EXECUTABLE=/usr/bin/python3
+    run_as_user "$WC_ADMIN_USER" cmake --build build -j"$(nproc)"
+    cmake --install build
+  )
+  if [[ ! -r "$destination/shell.qml" ]]; then
+    log_err "La instalación de Clavis (${branch}) no creó ${destination}/shell.qml."
+    return 2
   fi
 }
 
+clavis_build_variants() {
+  local variants row source branch remote prefix config
+  variants="$(jq -r '
+    (.variants // [])[] |
+    [.source_dir, .branch, .remote, .prefix, .config_dir] |
+    if all(.[]; type == "string" and test("^[^[:cntrl:]]+$")) then @tsv
+    else error("Variante de Clavis incompleta") end
+  ' "$WC_CLAVIS_MANIFEST")" || return 2
+  while IFS=$'\t' read -r source branch remote prefix config; do
+    [[ -n "$source" ]] || continue
+    clavis_build_quickshell "$WC_BUILD_DIR/$source" "$branch" "$prefix" "$config" "$remote"
+  done <<< "$variants"
+}
+
 clavis_run() {
+  local selection="${1:-single}"
+  if [[ -n "$WC_QUICKSHELL_BRANCH$WC_QUICKSHELL_SRC$WC_INSTALL_PREFIX$WC_CLAVIS_CONFIG_DIR" ]]; then
+    selection=single
+  fi
   echo ""
   log_info "=== Clavis Shell + Niri (nativo) ==="
   clavis_load_manifest
   log_info "Perfil: branch=${WC_QUICKSHELL_BRANCH}, prefix=${WC_INSTALL_PREFIX}, config=${WC_CLAVIS_CONFIG_DIR}"
   clavis_ensure_packages
-  clavis_build_components
+  if [[ "$WC_SKIP_BUILDS" == true ]]; then
+    log_ok "Compilaciones de Clavis omitidas (--skip-builds)."
+    return 0
+  fi
+  if is_real_system; then
+    clavis_build_shared
+  fi
+  clavis_build_quickshell "$WC_QUICKSHELL_SRC" "$WC_QUICKSHELL_BRANCH" "$WC_INSTALL_PREFIX" "$WC_CLAVIS_CONFIG_DIR"
+  if [[ "$selection" == layer-04 ]]; then
+    clavis_build_variants
+  fi
 }

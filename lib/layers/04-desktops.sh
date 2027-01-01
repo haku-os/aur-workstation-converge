@@ -44,7 +44,7 @@ step_04_desktop_installers() {
   elif [[ -z "${WC_ONLY_USER}" || "${WC_ONLY_USER}" == niri* ]]; then
     # shellcheck source=../desktops/clavis.sh
     source "${WC_LIB_DIR}/desktops/clavis.sh"
-    clavis_run
+    clavis_run layer-04
   fi
 
   if should_manage_user "alexsh" && [[ -n "${WC_ALEXSH_INSTALLER}" && -x "${WC_ALEXSH_INSTALLER}" ]]; then

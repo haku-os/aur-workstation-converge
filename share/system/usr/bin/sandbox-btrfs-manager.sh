@@ -7,13 +7,17 @@
 
 set -eo pipefail
 
+# shellcheck source=/dev/null
+source /usr/lib/workstation-converge/session-home.sh
+
 LOG_FILE="/var/log/sandbox-btrfs.log"
 TARGET_USER="sandbox"
 TARGET_HOME="/home/sandbox"
 GOLDEN_SUBVOL="/home/.sandbox-golden"
 
 log() {
-    local msg="[$(date "+%Y-%m-%d %H:%M:%S")] [sandbox-btrfs] $*"
+    local msg
+    msg="[$(date "+%Y-%m-%d %H:%M:%S")] [sandbox-btrfs] $*"
     echo "$msg"
     if [[ -w "$LOG_FILE" ]] || [[ ! -e "$LOG_FILE" && -w "/var/log" ]]; then
         echo "$msg" >> "$LOG_FILE" 2>/dev/null || true
@@ -21,14 +25,28 @@ log() {
 }
 
 ensure_golden() {
-    if [[ ! -d "$GOLDEN_SUBVOL" ]]; then
+    [[ ! -L "$GOLDEN_SUBVOL" ]] || return 1
+    if [[ ! -e "$GOLDEN_SUBVOL" && ! -L "$GOLDEN_SUBVOL" ]]; then
         log "Creando subvolumen dorado en $GOLDEN_SUBVOL..."
         btrfs subvolume create "$GOLDEN_SUBVOL"
+        if [[ -d /etc/amnesic-skel ]]; then
+            cp -RT /etc/amnesic-skel "$GOLDEN_SUBVOL"
+        fi
     fi
+    [[ "$(stat -c %u -- "$GOLDEN_SUBVOL")" == 0 ]] || return 1
+    btrfs subvolume show "$GOLDEN_SUBVOL" >/dev/null
 }
 
 do_rollback() {
     log "Ejecutando rollback instantáneo CoW para '$TARGET_USER'..."
+    local record
+    record="$(getent -s files passwd "$TARGET_USER")" || return 0
+    [[ "$(cut -d: -f6 <<< "$record")" == "$TARGET_HOME" ]] || return 1
+    [[ "$(realpath -m -- "$TARGET_HOME")" == "$TARGET_HOME" ]] || return 1
+    if mountpoint -q "$TARGET_HOME"; then
+        log "El HOME de '$TARGET_USER' es un punto de montaje; se cancela el rollback."
+        return 1
+    fi
     ensure_golden
 
     # 1. Terminar de forma contundente cualquier proceso residual del usuario
@@ -44,9 +62,11 @@ do_rollback() {
     if [[ -d "$TARGET_HOME" ]]; then
         if btrfs subvolume show "$TARGET_HOME" >/dev/null 2>&1; then
             log "Eliminando subvolumen anterior de $TARGET_HOME..."
-            btrfs subvolume delete "$TARGET_HOME" >/dev/null 2>&1 || rm -rf "$TARGET_HOME"
+            btrfs subvolume delete "$TARGET_HOME" >/dev/null
         else
-            rm -rf "$TARGET_HOME"
+            log "$TARGET_HOME no es un subvolumen; se conserva como respaldo."
+            [[ ! -e "${TARGET_HOME}.pre-amnesic" && ! -L "${TARGET_HOME}.pre-amnesic" ]] || return 1
+            mv -T -- "$TARGET_HOME" "${TARGET_HOME}.pre-amnesic"
         fi
     fi
 
@@ -57,13 +77,14 @@ do_rollback() {
     # 4. Asegurar propiedad y permisos estrictos
     chown -R "${TARGET_USER}:${TARGET_USER}" "$TARGET_HOME"
     chmod 700 "$TARGET_HOME"
+    session_restore_seed "$TARGET_USER" "$TARGET_HOME"
 
     log "¡Rollback completado con éxito! Entorno restaurado a estado de fábrica."
 }
 
 # Invocación desde PAM (pam_exec.so)
 if [[ -n "${PAM_USER:-}" ]]; then
-    if [[ "$PAM_USER" != "$TARGET_USER" ]]; then
+    if [[ "$PAM_USER" != "$TARGET_USER" ]] || ! session_uses_pam; then
         exit 0
     fi
 

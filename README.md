@@ -20,6 +20,12 @@ workstation-converge --layer 05 --nvims-dir /z/nvims --nvims-repos "rvim=https:/
 workstation-converge --layer 07 --timers "forkhub.timer niri-update.timer"
 ```
 
+## Escritorios y sesiones amnésicas
+
+La capa 04 nativa prepara Clavis, Classic, Upstream y Hyprland con los repositorios, ramas y prefijos de `clavis.json`. `--clavis-only` o una selección explícita mediante los flags de build conserva el modo de un solo perfil. `--skip-builds` omite todas las variantes.
+
+`--amnesic-only` actualiza solo los hooks de sesión gestionados en `system-login`; preserva las demás reglas PAM. Haku publica archivos `root:root` de modo `0644` en `/var/lib/workstation-converge/home-seeds/<usuario>.tar`. Los gestores los restauran con los permisos del usuario antes de arrancar el escritorio. Si no hay semilla, `guest` y `sandbox` pueden usar la plantilla del paquete y el gestor de desechables no vacía el HOME.
+
 ## Sudoers (paso 0)
 
 `--sudoers-only` converge solo sudoers, sin el resto de la Capa 01: deja la regla `%wheel` en un único archivo canónico, retira los archivos heredados que la repetían (por ejemplo `10-installer`) y asegura `04_<user>` y `zz_04_<user>` con `NOPASSWD`. Omite `root` y las cuentas que todavía no existen. Cada archivo se compara antes de mutar, se valida con `visudo -cf` y se instala `0440 root:root`. La Capa 01 usa la misma lógica.
