@@ -75,14 +75,14 @@ step_04_nyxuri() {
     ensure_git_repo "${WC_NYXURI_UPSTREAM}" "${WC_BUILD_DIR}/nyxuri-upstream" "main" "" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
   fi
 
-  install_managed_file "/usr/local/bin/update-nyxuri-desktop.sh" "0755" "root:root"
-  install_managed_file "/usr/local/bin/noctalia" "0755" "root:root"
+  install_managed_file "/usr/bin/update-nyxuri-desktop.sh" "0755" "root:root"
+  install_managed_file "/usr/bin/noctalia" "0755" "root:root"
   install_managed_file "/etc/greetd/config.toml" "0644" "root:root"
   install_managed_file "/etc/polkit-1/rules.d/50-noctalia-greeter.rules" "0644" "root:root"
 }
 
 step_04_display_manager() {
-  install_managed_file "/usr/local/bin/update-niri-desktop.sh" "0755" "root:root"
+  install_managed_file "/usr/bin/update-niri-desktop.sh" "0755" "root:root"
   install_managed_file "/etc/systemd/system/niri-update.service" "0644" "root:root"
   install_managed_file "/etc/systemd/system/niri-update.timer" "0644" "root:root"
 
