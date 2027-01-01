@@ -61,7 +61,7 @@ step_05_neovim_repos() {
 
 step_05_neovim_wrappers() {
   # Los wrappers /usr/local/bin/{nvim,rvim,cvim,2kvim} son propiedad de shared_dir (Slice 1).
-  install_managed_file "/usr/local/bin/craftvim"
+  install_managed_file "/usr/bin/craftvim"
 }
 
 layer_05_run() {

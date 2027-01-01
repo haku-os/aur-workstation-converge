@@ -184,7 +184,7 @@ step_03_google_dev() {
 
 step_03_env_wrappers() {
   # 10-android.conf, android.sh y android.fish son propiedad de shared_dir (Slice 1).
-  install_managed_file "/usr/local/bin/fork-docs" "0755" "root:root"
+  install_managed_file "/usr/bin/fork-docs" "0755" "root:root"
 }
 
 layer_03_run() {

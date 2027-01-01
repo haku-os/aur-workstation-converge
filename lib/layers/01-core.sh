@@ -330,7 +330,7 @@ step_01_amnesic_users() {
 
   local bin_f
   for bin_f in guest-session-manager.sh sandbox-btrfs-manager.sh disposable-session-manager.sh disposable-session-manager power-menu.sh; do
-    install_managed_file "/usr/local/bin/${bin_f}" "0755" "root:root"
+    install_managed_file "/usr/bin/${bin_f}" "0755" "root:root"
   done
 
   if ! is_real_system; then
@@ -399,7 +399,7 @@ step_01_sddm() {
     install_managed_file "/etc/sddm.conf.d/${f}" "0644" "root:root"
   done
   install_managed_file "/usr/share/sddm/hyprland.lua" "0644" "root:root"
-  install_managed_file "/usr/local/bin/sddm-rice-sync" "0755" "root:root"
+  install_managed_file "/usr/bin/sddm-rice-sync" "0755" "root:root"
   install_managed_file "/etc/sudoers.d/sddm-rice" "0440" "root:root"
 
   local rice_src="${WC_ASSETS_DIR%/}/usr/share/sddm/themes/rice"

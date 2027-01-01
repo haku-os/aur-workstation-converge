@@ -169,7 +169,7 @@ clavis_build_components() {
     return 0
   fi
 
-  install_managed_file "/usr/local/bin/pj-niri-cargo-build.sh" "0755" "root:root"
+  install_managed_file "/usr/bin/pj-niri-cargo-build.sh" "0755" "root:root"
 
   local url branch upstream dir
   for key in niri_edge key_cli clavis_fish_theme my_zsh_prompt; do
@@ -187,7 +187,7 @@ clavis_build_components() {
     if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false && -d "${WC_BUILD_DIR}/niri-edge" ]]; then
       (
         cd "${WC_BUILD_DIR}/niri-edge"
-        /usr/local/bin/pj-niri-cargo-build.sh --src-dir "${WC_BUILD_DIR}/niri-edge" --build-user "${WC_ADMIN_USER}"
+        /usr/bin/pj-niri-cargo-build.sh --src-dir "${WC_BUILD_DIR}/niri-edge" --build-user "${WC_ADMIN_USER}"
         install -Dm755 target/release/niri /usr/local/bin/niri
         ln -sf /usr/local/bin/niri /usr/bin/niri
         install -Dm755 resources/niri-session /usr/local/bin/niri-session

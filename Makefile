@@ -43,9 +43,9 @@ install:
 			chmod 0750 "$(DESTDIR)/etc/sudoers.d"; \
 			find "$(DESTDIR)/etc/sudoers.d" -type f -exec chmod 0440 {} +; \
 		fi; \
-		if [ -d "$(DESTDIR)/usr/local/bin" ]; then \
-			chmod 0755 "$(DESTDIR)/usr/local/bin"; \
-			find "$(DESTDIR)/usr/local/bin" -type f -exec chmod 0755 {} +; \
+		if [ -d "$(DESTDIR)/usr/bin" ]; then \
+			chmod 0755 "$(DESTDIR)/usr/bin"; \
+			find "$(DESTDIR)/usr/bin" -type f -exec chmod 0755 {} +; \
 		fi; \
 		if [ -d "$(DESTDIR)/usr/share/sddm/themes/rice" ]; then \
 			find "$(DESTDIR)/usr/share/sddm/themes/rice" -type d -exec chmod 0755 {} +; \
@@ -54,7 +54,7 @@ install:
 		rm -f \
 			"$(DESTDIR)/etc/systemd/system/greetd.service" \
 			"$(DESTDIR)/etc/sudoers.d/vpn" \
-			"$(DESTDIR)/usr/local/bin/vpn" \
+			"$(DESTDIR)/usr/bin/vpn" \
 			"$(DESTDIR)/etc/systemd/system/vpn-update.service" \
 			"$(DESTDIR)/etc/systemd/system/vpn-update.timer" \
 			"$(DESTDIR)/etc/greetd/config.toml" \

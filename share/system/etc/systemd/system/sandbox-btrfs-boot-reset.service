@@ -6,7 +6,7 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/sandbox-btrfs-manager.sh reset
+ExecStart=/usr/bin/sandbox-btrfs-manager.sh reset
 
 [Install]
 WantedBy=multi-user.target
