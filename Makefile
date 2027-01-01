@@ -11,6 +11,7 @@ SHELL_FILES := \
 	lib/common.sh \
 	lib/user-provisioning.sh \
 	lib/sudoers.sh \
+	lib/session-home.sh \
 	lib/layers/*.sh \
 	lib/desktops/*.sh \
 	tests/*.sh
@@ -24,6 +25,8 @@ install:
 	install -Dm644 lib/common.sh "$(DESTDIR)$(LIBDIR)/common.sh"
 	install -Dm644 lib/user-provisioning.sh "$(DESTDIR)$(LIBDIR)/user-provisioning.sh"
 	install -Dm644 lib/sudoers.sh "$(DESTDIR)$(LIBDIR)/sudoers.sh"
+	install -Dm644 lib/session-home.sh "$(DESTDIR)$(LIBDIR)/session-home.sh"
+	install -Dm644 share/system/etc/pam.d/system-login "$(DESTDIR)$(DATADIR)/pam/system-login"
 	install -d "$(DESTDIR)$(LIBDIR)/layers"
 	install -m644 lib/layers/*.sh "$(DESTDIR)$(LIBDIR)/layers/"
 	install -d "$(DESTDIR)$(LIBDIR)/desktops"

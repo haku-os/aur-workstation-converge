@@ -16,6 +16,29 @@
       "config_dir": "/opt/clavis-haku/etc/xdg/quickshell/clavis"
     }
   },
+  "variants": [
+    {
+      "source_dir": "quickshell-classic",
+      "branch": "personal-classic",
+      "remote": "origin",
+      "prefix": "/opt/clavis-classic",
+      "config_dir": "/opt/clavis-classic/share/quickshell/clavis"
+    },
+    {
+      "source_dir": "quickshell-upstream",
+      "branch": "main",
+      "remote": "upstream",
+      "prefix": "/opt/clavis-upstream",
+      "config_dir": "/opt/clavis-upstream/etc/xdg/quickshell/clavis"
+    },
+    {
+      "source_dir": "quickshell-hyprland",
+      "branch": "codex/hyprland",
+      "remote": "upstream",
+      "prefix": "/opt/clavis-hyprland",
+      "config_dir": "/opt/clavis-hyprland/etc/xdg/quickshell/clavis"
+    }
+  ],
   "repos": {
     "niri_edge": {
       "dir": "niri-edge",
@@ -54,6 +77,7 @@
       "qt6-base", "qt6-declarative", "qt6-svg", "qt6-wayland", "qt6-5compat",
       "qt6-lottie", "qt6-location", "qt6-positioning", "qt6-tools",
       "maplibre-native-qt", "qtkeychain-qt6", "vulkan-headers",
+      "gtk4", "glib2", "wayland", "wayland-protocols",
       "libpipewire", "systemd-libs", "libxkbcommon",
       "matugen", "awww", "brightnessctl", "ddcutil", "imagemagick", "xdg-terminal-exec",
       "networkmanager", "bluez", "upower", "pipewire", "wireplumber",

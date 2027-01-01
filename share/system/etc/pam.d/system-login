@@ -12,8 +12,8 @@ password   include    system-auth
 
 session    optional   pam_loginuid.so
 session    optional   pam_keyinit.so       force revoke
--session    optional   pam_exec.so          seteuid /usr/bin/guest-session-manager.sh
--session    optional   pam_exec.so          seteuid /usr/bin/sandbox-btrfs-manager.sh
+-session    requisite  pam_exec.so          seteuid /usr/bin/guest-session-manager.sh
+-session    requisite  pam_exec.so          seteuid /usr/bin/sandbox-btrfs-manager.sh
 -session    optional   pam_exec.so          seteuid /usr/bin/disposable-session-manager.sh
 session    include    system-auth
 session    optional   pam_lastlog2.so      silent

@@ -15,11 +15,13 @@ SELF_DIR="$(dirname "$SELF_PATH")"
 if [[ -d "${SELF_DIR}/../lib/workstation-converge" ]]; then
   WC_LIB_DIR="${SELF_DIR}/../lib/workstation-converge"
   WC_DEFAULT_ASSETS="${SELF_DIR}/../share/workstation-converge/system"
+  WC_DEFAULT_SESSION_PAM="${SELF_DIR}/../share/workstation-converge/pam/system-login"
   # El paquete instala share/system/etc en /etc.
   WC_DEFAULT_SUDOERS_CONFIG="/etc/workstation-converge/sudoers.json"
 else
   WC_LIB_DIR="${SELF_DIR}/../lib"
   WC_DEFAULT_ASSETS="${SELF_DIR}/../share/system"
+  WC_DEFAULT_SESSION_PAM="${WC_DEFAULT_ASSETS}/etc/pam.d/system-login"
   WC_DEFAULT_SUDOERS_CONFIG="${SELF_DIR}/../share/system/etc/workstation-converge/sudoers.json"
 fi
 

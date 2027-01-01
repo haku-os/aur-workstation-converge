@@ -7,6 +7,9 @@
 
 set -eo pipefail
 
+# shellcheck source=/dev/null
+source /usr/lib/workstation-converge/session-home.sh
+
 LOG_FILE="/var/log/guest-session.log"
 TARGET_USER="guest"
 TARGET_HOME="/home/guest"
@@ -14,7 +17,8 @@ SKEL_DIR="/etc/amnesic-skel"
 RAM_SIZE="8G"
 
 log() {
-    local msg="[$(date "+%Y-%m-%d %H:%M:%S")] [guest-amnesic] $*"
+    local msg
+    msg="[$(date "+%Y-%m-%d %H:%M:%S")] [guest-amnesic] $*"
     echo "$msg"
     if [[ -w "$LOG_FILE" ]] || [[ ! -e "$LOG_FILE" && -w "/var/log" ]]; then
         echo "$msg" >> "$LOG_FILE" 2>/dev/null || true
@@ -25,6 +29,10 @@ start_session() {
     log "Iniciando aprovisionamiento de sesión amnésica en RAM para '$TARGET_USER'..."
 
     # 1. Asegurar punto de montaje limpio
+    local record
+    record="$(getent -s files passwd "$TARGET_USER")" || return 1
+    [[ "$(cut -d: -f6 <<< "$record")" == "$TARGET_HOME" ]] || return 1
+    [[ "$(realpath -m -- "$TARGET_HOME")" == "$TARGET_HOME" ]] || return 1
     if [[ ! -d "$TARGET_HOME" ]]; then
         mkdir -p "$TARGET_HOME"
     fi
@@ -34,23 +42,29 @@ start_session() {
         log "Montando tmpfs de $RAM_SIZE en $TARGET_HOME (nosuid,nodev,mode=700)..."
         mount -t tmpfs -o "size=${RAM_SIZE},mode=700,nosuid,nodev,uid=${TARGET_USER},gid=${TARGET_USER}" tmpfs "$TARGET_HOME"
     else
+        [[ "$(findmnt --noheadings --raw --output FSTYPE --mountpoint "$TARGET_HOME")" == tmpfs ]] || return 1
         log "$TARGET_HOME ya se encuentra montado en tmpfs."
+        return 0
     fi
 
     # 3. Sincronizar plantilla limpia desde /etc/amnesic-skel
     if [[ -d "$SKEL_DIR" ]]; then
         log "Poblando $TARGET_HOME desde plantilla maestra $SKEL_DIR..."
-        cp -rT "$SKEL_DIR" "$TARGET_HOME"
+        session_as_user "$TARGET_USER" "$TARGET_HOME" cp -RT "$SKEL_DIR" "$TARGET_HOME" || {
+            umount "$TARGET_HOME"
+            return 1
+        }
     fi
-
-    # 4. Asegurar propiedad y permisos estrictos
-    chown -R "${TARGET_USER}:${TARGET_USER}" "$TARGET_HOME"
-    chmod 700 "$TARGET_HOME"
+    session_restore_seed "$TARGET_USER" "$TARGET_HOME" || {
+        umount "$TARGET_HOME"
+        return 1
+    }
     log "Sesión amnésica en RAM lista para '$TARGET_USER'."
 }
 
 stop_session() {
     log "Finalizando sesión amnésica para '$TARGET_USER'..."
+    [[ "$(realpath -m -- "$TARGET_HOME")" == "$TARGET_HOME" ]] || return 1
 
     # 1. Terminar procesos residuales del usuario guest
     if id "$TARGET_USER" &>/dev/null; then
@@ -61,13 +75,9 @@ stop_session() {
 
     # 2. Desmontar tmpfs (destrucción inmediata de los datos en RAM)
     if mountpoint -q "$TARGET_HOME"; then
+        [[ "$(findmnt --noheadings --raw --output FSTYPE --mountpoint "$TARGET_HOME")" == tmpfs ]] || return 1
         log "Desmontando tmpfs en $TARGET_HOME (vaciado y liberación de memoria RAM)..."
-        umount -l "$TARGET_HOME" 2>/dev/null || umount -f "$TARGET_HOME" 2>/dev/null || true
-    fi
-
-    # 3. Limpiar cualquier remanente del directorio base de montaje
-    if [[ -d "$TARGET_HOME" ]]; then
-        rm -rf "$TARGET_HOME"/* "$TARGET_HOME"/.[!.]* 2>/dev/null || true
+        umount -l "$TARGET_HOME"
     fi
 
     log "Sesión cerrada. Cero datos en disco ni memoria."
@@ -75,7 +85,7 @@ stop_session() {
 
 # Invocación desde PAM (pam_exec.so)
 if [[ -n "${PAM_USER:-}" ]]; then
-    if [[ "$PAM_USER" != "$TARGET_USER" ]]; then
+    if [[ "$PAM_USER" != "$TARGET_USER" ]] || ! session_uses_pam; then
         exit 0
     fi
 

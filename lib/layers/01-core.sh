@@ -261,6 +261,58 @@ step_01_users() {
   fi
 }
 
+converge_session_pam() {
+  local source="$WC_DEFAULT_SESSION_PAM" pam hooks rendered
+  if [[ -n "$WC_ASSETS_DIR" && -r "${WC_ASSETS_DIR%/}/etc/pam.d/system-login" ]]; then
+    source="${WC_ASSETS_DIR%/}/etc/pam.d/system-login"
+  fi
+  pam="$(path_join /etc/pam.d/system-login)"
+  if [[ ! -r "$source" || -L "$pam" ]]; then
+    log_err "No se puede converger PAM: falta $source o $pam es un enlace."
+    return 2
+  fi
+  if [[ ! -f "$pam" ]]; then
+    if is_real_system; then
+      log_err "Falta $pam; instala o repara pambase antes de converger PAM."
+      return 2
+    fi
+    log_change "Instalar configuración PAM en $pam (sandbox)"
+    record_change
+    run_cmd install -Dm644 -- "$source" "$pam"
+    return
+  fi
+  hooks="$(awk '$1 == "-session" && $3 == "pam_exec.so" { print }' "$source")"
+  if ! rendered="$(awk -v hooks="$hooks" '
+    $1 ~ /^-?session$/ && $3 == "pam_exec.so" &&
+      $NF ~ /^\/usr\/(local\/)?bin\/(guest-session-manager|sandbox-btrfs-manager|disposable-session-manager)\.sh$/ { next }
+    !inserted && $1 ~ /^-?session$/ && $2 == "include" && $3 == "system-auth" {
+      print hooks
+      inserted = 1
+    }
+    { print }
+    END { if (!inserted) exit 2 }
+  ' "$pam")"; then
+    log_err "No se encontró la inclusión de sesión system-auth en $pam."
+    return 2
+  fi
+  if cmp -s "$pam" <(printf '%s\n' "$rendered"); then
+    return 0
+  fi
+  log_change "Actualizar hooks de sesión amnésica en $pam"
+  record_change
+  if [[ "$WC_DRY_RUN" == true || "$WC_CHECK_ONLY" == true ]]; then
+    return 0
+  fi
+  (
+    local temporary
+    temporary="$(mktemp "${pam}.XXXXXXXX")"
+    trap 'rm -f -- "$temporary"' EXIT
+    printf '%s\n' "$rendered" > "$temporary"
+    chmod --reference="$pam" "$temporary"
+    mv -fT -- "$temporary" "$pam"
+  )
+}
+
 step_01_amnesic_users() {
   local -a disp_users=()
   split_words "${WC_DISPOSABLE_USERS_RAW}" disp_users
@@ -269,8 +321,6 @@ step_01_amnesic_users() {
     return 0
   fi
 
-  install_managed_file "/etc/pam.d/su" "0644" "root:root"
-  install_managed_file "/etc/pam.d/system-login" "0644" "root:root"
   install_managed_file "/etc/ufw/before.rules" "0640" "root:root"
   if is_real_system && command -v ufw >/dev/null 2>&1 && systemctl is-active --quiet ufw 2>/dev/null; then
     run_cmd ufw reload >/dev/null 2>&1 || true
@@ -295,6 +345,8 @@ step_01_amnesic_users() {
     for ann_pair in "guest:1500" "sandbox:1501"; do
       ann_user="${ann_pair%%:*}"
       ann_uid="${ann_pair##*:}"
+      [[ " ${disp_users[*]} " == *" $ann_user "* ]] || continue
+      should_manage_user "$ann_user" || continue
       if id "$ann_user" >/dev/null 2>&1; then
         cur_uid="$(id -u "$ann_user")"
         if [[ "$cur_uid" != "$ann_uid" ]]; then
@@ -332,6 +384,8 @@ step_01_amnesic_users() {
   for bin_f in guest-session-manager.sh sandbox-btrfs-manager.sh disposable-session-manager.sh disposable-session-manager power-menu.sh; do
     install_managed_file "/usr/bin/${bin_f}" "0755" "root:root"
   done
+
+  converge_session_pam
 
   if ! is_real_system; then
     return 0
