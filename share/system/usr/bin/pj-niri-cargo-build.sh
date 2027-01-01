@@ -23,10 +23,6 @@ set -euo pipefail
 
 SRC_DIR="${SRC_DIR:-/opt/src/niri-edge}"
 BUILD_USER="${BUILD_USER:-$(stat -c %U "$(dirname "$SRC_DIR")" 2>/dev/null || id -un)}"
-BUILD_GROUP="$(id -gn "$BUILD_USER")"
-BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
-CARGO_HOME_TOOL="${CARGO_HOME:-${BUILD_HOME}/.cargo}"
-PATCHES_DIR="$(dirname "$SRC_DIR")/.cargo-patches"
 PATCH_CRATE="libdisplay-info-sys"
 PATCH_DIR_NAME="${PATCH_CRATE}-0.3.0"
 
@@ -38,6 +34,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+BUILD_UID="$(id -u "$BUILD_USER")"
+BUILD_GID="$(id -g "$BUILD_USER")"
+BUILD_GROUP="$(id -gn "$BUILD_USER")"
+BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
+CARGO_HOME_TOOL="${CARGO_HOME:-${BUILD_HOME}/.cargo}"
+PATCHES_DIR="$(dirname "$SRC_DIR")/.cargo-patches"
+
 if [[ ! -d "${SRC_DIR}/.git" ]]; then
   echo "[ERROR] No se encontró el checkout de niri-edge en ${SRC_DIR}" >&2
   exit 1
@@ -47,7 +50,8 @@ run_as_builder() {
   if [[ "$(id -un)" == "$BUILD_USER" ]]; then
     env CARGO_HOME="$CARGO_HOME_TOOL" CARGO_NET_GIT_FETCH_WITH_CLI=true "$@"
   else
-    sudo -u "$BUILD_USER" -H env \
+    setpriv --reuid="$BUILD_UID" --regid="$BUILD_GID" --init-groups -- env \
+      HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
       CARGO_HOME="$CARGO_HOME_TOOL" CARGO_NET_GIT_FETCH_WITH_CLI=true "$@"
   fi
 }

@@ -6,11 +6,14 @@ set -euo pipefail
 SRC_DIR="${SRC_DIR:-/opt/src}"
 
 # Compilar como el dueño de las fuentes; root solo instala.
+# Usar setpriv (sin PAM) evita abrir sesiones systemd/PipeWire del BUILD_USER en el arranque.
 BUILD_USER="${BUILD_USER:-$(stat -c %U "$SRC_DIR")}"
+BUILD_UID="$(id -u "$BUILD_USER")"
+BUILD_GID="$(id -g "$BUILD_USER")"
 BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
 
 as_builder() {
-    runuser -u "$BUILD_USER" -- env -i \
+    setpriv --reuid="$BUILD_UID" --regid="$BUILD_GID" --init-groups -- env -i \
         HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
         PATH=/usr/local/bin:/usr/bin:/bin \
         CARGO_NET_GIT_FETCH_WITH_CLI=true \
