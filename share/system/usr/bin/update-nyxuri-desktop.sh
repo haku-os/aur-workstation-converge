@@ -10,13 +10,28 @@ SRC_DIR="${SRC_DIR:-/opt/src}"
 NYXURI_DIR="$SRC_DIR/nyxuri"
 
 BUILD_USER="${BUILD_USER:-$(stat -c %U "$SRC_DIR")}"
+BUILD_UID="$(id -u "$BUILD_USER")"
+BUILD_GID="$(id -g "$BUILD_USER")"
 BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
 
+# Usar setpriv (sin PAM) evita disparar user@.service/PipeWire en segundo plano.
 as_builder() {
-    runuser -u "$BUILD_USER" -- env -i \
+    setpriv --reuid="$BUILD_UID" --regid="$BUILD_GID" --init-groups -- env -i \
         HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
         PATH=/usr/local/bin:/usr/bin:/bin \
         bash -c "$1"
+}
+
+as_user() {
+    local target_user="$1"
+    shift
+    local target_uid target_gid target_home
+    target_uid="$(id -u "$target_user")"
+    target_gid="$(id -g "$target_user")"
+    target_home="$(getent passwd "$target_user" | cut -d: -f6)"
+    setpriv --reuid="$target_uid" --regid="$target_gid" --init-groups -- env \
+        HOME="$target_home" USER="$target_user" LOGNAME="$target_user" \
+        "$@"
 }
 
 echo "================================================================"
@@ -74,10 +89,10 @@ for u in nyxuri nyxuri-upstream; do
         fi
         echo "   -> Sincronizando unidades vanilla para $u..."
         for unit in $UNITS; do
-            sudo -u "$u" -H "$cli" on "$unit" >/dev/null 2>&1 || true
+            as_user "$u" "$cli" on "$unit" >/dev/null 2>&1 || true
         done
         # Renderizar plantillas de rutas dinámicas (Pictures/Wallpapers, screenshots, GTK CSS)
-        sudo -u "$u" -H python3 -c "import sys; sys.path.insert(0, '$src'); from nyxuri.deploy.templates import _phase_render_templates; _phase_render_templates()" >/dev/null 2>&1 || true
+        as_user "$u" python3 -c "import sys; sys.path.insert(0, '$src'); from nyxuri.deploy.templates import _phase_render_templates; _phase_render_templates()" >/dev/null 2>&1 || true
         echo "      [✓] Unidades vanilla y plantillas de $u actualizadas."
     fi
 done

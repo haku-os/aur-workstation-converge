@@ -79,11 +79,15 @@ up_set_disposable_users "tmp-disp-1" "tmp-disp-2"
 assert_ok "up_set_disposable_users reconoce cuenta configurada" up_is_disposable_user "tmp-disp-1"
 assert_ok "up_set_disposable_users ignora lista canónica si hay override" bash -c 'source "'"${REPO_ROOT}"'/lib/user-provisioning.sh"; up_set_disposable_users "only-me"; ! up_is_disposable_user "niri-test"'
 
-# 9. --help expone --linger-users (opt-in) y step_01_audio_guard enmascara fluidsynth.service idempotentemente
+# 9. --help expone --linger-users (opt-in) y step_01_audio_guard enmascara fluidsynth y limpia pipewire de default.target.wants
 assert_ok "--help expone --linger-users" grep -q -- '--linger-users' <<< "$help_out"
 AUDIO_ROOT="$(mktemp -d)"
-mkdir -p "${AUDIO_ROOT}/usr/lib/systemd/user"
+mkdir -p "${AUDIO_ROOT}/usr/lib/systemd/user" \
+  "${AUDIO_ROOT}/home/niri/.config/systemd/user/default.target.wants"
 : > "${AUDIO_ROOT}/usr/lib/systemd/user/fluidsynth.service"
+ln -s /usr/lib/systemd/user/pipewire.service "${AUDIO_ROOT}/home/niri/.config/systemd/user/default.target.wants/pipewire.service"
+ln -s /usr/lib/systemd/user/pipewire-pulse.service "${AUDIO_ROOT}/home/niri/.config/systemd/user/default.target.wants/pipewire-pulse.service"
+ln -s /usr/lib/systemd/user/filter-chain.service "${AUDIO_ROOT}/home/niri/.config/systemd/user/default.target.wants/filter-chain.service"
 # shellcheck disable=SC2034,SC2329
 _test_audio_guard() (
   WC_ROOT="${AUDIO_ROOT}"
@@ -100,13 +104,30 @@ _test_audio_guard() (
   step_01_audio_guard
   [[ -L "${WC_ROOT}/etc/systemd/user/fluidsynth.service" ]] &&
   [[ "$(readlink "${WC_ROOT}/etc/systemd/user/fluidsynth.service")" == "/dev/null" ]] &&
-  [[ "$WC_CHANGES" -eq 1 ]]
+  [[ ! -e "${WC_ROOT}/home/niri/.config/systemd/user/default.target.wants/pipewire.service" ]] &&
+  [[ ! -e "${WC_ROOT}/home/niri/.config/systemd/user/default.target.wants/pipewire-pulse.service" ]] &&
+  [[ ! -e "${WC_ROOT}/home/niri/.config/systemd/user/default.target.wants/filter-chain.service" ]] &&
+  [[ "$WC_CHANGES" -eq 4 ]]
   WC_CHANGES=0
   step_01_audio_guard
   [[ "$WC_CHANGES" -eq 0 ]]
 )
-assert_ok "step_01_audio_guard enmascara fluidsynth.service e idempotencia" _test_audio_guard
+assert_ok "step_01_audio_guard enmascara fluidsynth y retira pipewire de default.target.wants (idempotente)" _test_audio_guard
 rm -rf "$AUDIO_ROOT"
+
+# 10. Scripts de build diarios usan setpriv (sin PAM) en vez de runuser/sudo -u
+assert_ok "update-niri-desktop.sh usa setpriv y no runuser" bash -c '
+  grep -q "setpriv " "'"${REPO_ROOT}"'/share/system/usr/bin/update-niri-desktop.sh" &&
+  ! grep -q "runuser " "'"${REPO_ROOT}"'/share/system/usr/bin/update-niri-desktop.sh"
+'
+assert_ok "update-nyxuri-desktop.sh usa setpriv y no runuser ni sudo -u" bash -c '
+  grep -q "setpriv " "'"${REPO_ROOT}"'/share/system/usr/bin/update-nyxuri-desktop.sh" &&
+  ! grep -qE "^[^#]*(runuser |sudo -u )" "'"${REPO_ROOT}"'/share/system/usr/bin/update-nyxuri-desktop.sh"
+'
+assert_ok "pj-niri-cargo-build.sh usa setpriv y no sudo -u" bash -c '
+  grep -q "setpriv " "'"${REPO_ROOT}"'/share/system/usr/bin/pj-niri-cargo-build.sh" &&
+  ! grep -qE "^[^#]*sudo -u " "'"${REPO_ROOT}"'/share/system/usr/bin/pj-niri-cargo-build.sh"
+'
 
 echo "Resumen test-users: ${PASS} OK, ${FAIL} FAIL"
 (( FAIL == 0 ))

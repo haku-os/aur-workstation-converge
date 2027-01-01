@@ -4,6 +4,7 @@ Description=Timer para Actualización Diaria Niri Desktop
 [Timer]
 OnCalendar=*-*-* 04:00:00
 Persistent=true
+RandomizedDelaySec=2min
 
 [Install]
 WantedBy=timers.target

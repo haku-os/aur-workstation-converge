@@ -485,26 +485,43 @@ sddm_only_run() {
 }
 
 step_01_audio_guard() {
-  local unit_src unit_mask target_dir
+  local unit_src unit_mask target_dir home_root wants_dir unit_link unit_name
   unit_src="$(path_join "usr/lib/systemd/user/fluidsynth.service")"
   unit_mask="$(path_join "etc/systemd/user/fluidsynth.service")"
-  if [[ ! -e "$unit_src" && ! -L "$unit_mask" ]]; then
-    return 0
+  if [[ -e "$unit_src" || -L "$unit_mask" ]]; then
+    if [[ -L "$unit_mask" && "$(readlink "$unit_mask")" == "/dev/null" ]]; then
+      log_ok "fluidsynth.service ya enmascarado globalmente."
+    else
+      log_change "Enmascarar fluidsynth.service globalmente (/etc/systemd/user/fluidsynth.service -> /dev/null)"
+      record_change
+      if [[ "${WC_DRY_RUN}" != true && "${WC_CHECK_ONLY}" != true ]]; then
+        target_dir="$(dirname "$unit_mask")"
+        mkdir -p "$target_dir"
+        ln -sfn /dev/null "$unit_mask"
+        if is_real_system && command -v systemctl >/dev/null 2>&1; then
+          systemctl --global mask fluidsynth.service >/dev/null 2>&1 || true
+        fi
+      fi
+    fi
   fi
-  if [[ -L "$unit_mask" && "$(readlink "$unit_mask")" == "/dev/null" ]]; then
-    log_ok "fluidsynth.service ya enmascarado globalmente."
-    return 0
-  fi
-  log_change "Enmascarar fluidsynth.service globalmente (/etc/systemd/user/fluidsynth.service -> /dev/null)"
-  record_change
-  if [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]]; then
-    return 0
-  fi
-  target_dir="$(dirname "$unit_mask")"
-  mkdir -p "$target_dir"
-  ln -sfn /dev/null "$unit_mask"
-  if is_real_system && command -v systemctl >/dev/null 2>&1; then
-    systemctl --global mask fluidsynth.service >/dev/null 2>&1 || true
+
+  # Evitar arranque prematuro de PipeWire/WirePlumber en default.target bajo linger
+  # antes de que exista sesión gráfica en seat0 (Arch ya provee socket activation
+  # global en /etc/systemd/user/sockets.target.wants/{pipewire,pipewire-pulse}.socket).
+  home_root="$(path_join "home")"
+  if [[ -d "$home_root" ]]; then
+    for wants_dir in "${home_root}"/*/.config/systemd/user/default.target.wants; do
+      [[ -d "$wants_dir" ]] || continue
+      for unit_name in pipewire.service pipewire-pulse.service filter-chain.service; do
+        unit_link="${wants_dir}/${unit_name}"
+        [[ -L "$unit_link" || -e "$unit_link" ]] || continue
+        log_change "Retirar ${unit_name} de default.target.wants (${unit_link}) para evitar carrera de audio en boot"
+        record_change
+        if [[ "${WC_DRY_RUN}" != true && "${WC_CHECK_ONLY}" != true ]]; then
+          rm -f "$unit_link"
+        fi
+      done
+    done
   fi
 }
 
