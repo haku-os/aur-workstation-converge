@@ -399,15 +399,34 @@ step_01_amnesic_users() {
     target_uid=""
     [[ "$du" == "guest" ]] && target_uid="1500"
     [[ "$du" == "sandbox" ]] && target_uid="1501"
+    local target_groups="render,video,audio,input,storage,users"
     if ! id "$du" >/dev/null 2>&1; then
-      log_change "Crear usuario amnésico '${du}'${target_uid:+ (UID ${target_uid})}"
+      log_change "Crear usuario desechable '${du}'${target_uid:+ (UID ${target_uid})}"
       record_change
-      local -a args=(--shell /bin/bash --groups "render,video,audio,input,storage,users")
+      local -a args=(--shell /bin/bash --groups "$target_groups")
       [[ -n "$target_uid" ]] && args+=(--uid "$target_uid")
       if [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]]; then
         up_create_user_no_skel --dry-run "${args[@]}" "$du"
       else
         up_create_user_no_skel "${args[@]}" "$du" || true
+      fi
+    else
+      local primary_grp="" cur_grps="" exp_grps="" du_home=""
+      primary_grp="$(id -gn "$du")"
+      cur_grps="$(id -nG "$du" | tr ' ' '\n' | LC_ALL=C sort -u | paste -sd, -)"
+      exp_grps="$(printf '%s\n' "$primary_grp" render video audio input storage users | LC_ALL=C sort -u | paste -sd, -)"
+      if [[ "$cur_grps" != "$exp_grps" ]]; then
+        log_change "Reconciliar grupos de cuenta desechable '${du}' -> ${target_groups} (actual: ${cur_grps})"
+        record_change
+        run_cmd usermod -G "$target_groups" "$du"
+      fi
+      du_home="$(resolve_user_home "$du")"
+      if [[ -n "$du_home" && ! -d "$du_home" ]]; then
+        log_change "Crear directorio personal 0700 para cuenta desechable '${du}': ${du_home}"
+        record_change
+        if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+          up_ensure_empty_home "$du" "$du_home"
+        fi
       fi
     fi
     _ensure_user_password "$du" "${WC_PASS_VOLATILE_HASH:-}"

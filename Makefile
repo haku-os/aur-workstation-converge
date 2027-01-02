@@ -95,6 +95,7 @@ test:
 	bash tests/test-system-repo-packages.sh
 	bash tests/test-system-extras-storage-multiuser.sh
 	bash tests/test-remove-user.sh
+	bash tests/test-rv-blockers.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done

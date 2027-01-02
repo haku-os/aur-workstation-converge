@@ -29,10 +29,12 @@ _LIB_USER_PROVISIONING_LOADED=1
 
 # Lote canónico de cuentas desechables / de prueba (fallback si no se pasa --disposable-users)
 readonly UP_DISPOSABLE_USERS=(
-  "niri-test"
+  "guest"
+  "sandbox"
   "niri-upstream"
-  "nyxuri"
+  "hypr-upstream"
   "nyxuri-upstream"
+  "niri-test"
   "omarchy-test"
 )
 # Lista parametrizada opcional (SSoT desde workstation.yaml -> --disposable-users)

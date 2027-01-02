@@ -51,6 +51,10 @@ clavis_load_manifest() {
 }
 
 clavis_ensure_packages() {
+  if [[ "${WC_SKIP_PACKAGES:-false}" == true || "${RF_SKIP_SYSTEM_PACKAGES:-0}" == "1" ]]; then
+    log_ok "Paquetes de Clavis omitidos (--skip-packages / RF_SKIP_SYSTEM_PACKAGES=1)."
+    return 0
+  fi
   if ! is_real_system; then
     log_ok "Sandbox (--root): se omite verificación de paquetes pacman/AUR de Clavis."
     return 0

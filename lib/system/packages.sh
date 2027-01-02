@@ -55,8 +55,25 @@ system_packages_reconcile_pacman() {
     fi
   fi
 
-  while IFS= read -r pkg; do
+  local -A seen_pkg=()
+  local -a declared_pkgs=()
+  if [[ -n "${WC_STORAGE_JSON:-}" ]]; then
+    while IFS= read -r pkg; do [[ -n "$pkg" ]] && declared_pkgs+=("$pkg"); done < <(jq -r '(.base_packages // [])[]' <<< "$WC_STORAGE_JSON")
+  fi
+  if [[ -n "${WC_BOOTSTRAP_JSON:-}" ]]; then
+    while IFS= read -r pkg; do [[ -n "$pkg" ]] && declared_pkgs+=("$pkg"); done < <(jq -r '(.prereq_packages // [])[], (.tools // [])[].package // empty' <<< "$WC_BOOTSTRAP_JSON")
+  fi
+  if [[ -n "${WC_DUOS_JSON:-}" ]]; then
+    while IFS= read -r pkg; do [[ -n "$pkg" ]] && declared_pkgs+=("$pkg"); done < <(jq -r '.[]?.name // empty' <<< "$WC_DUOS_JSON")
+  fi
+  if [[ -n "$manifest" && -f "$manifest" ]]; then
+    while IFS= read -r pkg; do [[ -n "$pkg" ]] && declared_pkgs+=("$pkg"); done < <(jq -r '(.packages.official // [])[], (.packages.personal // [])[]' "$manifest")
+  fi
+
+  for pkg in "${declared_pkgs[@]}"; do
     [[ -n "$pkg" ]] || continue
+    [[ -z "${seen_pkg["$pkg"]:-}" ]] || continue
+    seen_pkg["$pkg"]=1
     if ! _syspkg_installed "$pkg"; then
       if _syspkg_pacman -Si "$pkg" >/dev/null 2>&1; then
         missing+=("$pkg")
@@ -65,7 +82,7 @@ system_packages_reconcile_pacman() {
         return 1
       fi
     fi
-  done < <(jq -r '(.packages.official // [])[], (.packages.personal // [])[]' "$manifest")
+  done
 
   if _syspkg_pacman -Qu herdr >/dev/null 2>&1; then
     missing+=("herdr")
@@ -155,14 +172,13 @@ system_packages_converge() {
     return 0
   fi
 
-  if [[ -z "${WC_PACKAGES_FILE:-}" ]]; then
-    log_ok "Sin packages.json configurado; se omite reconciliación de paquetes."
-    return 0
-  fi
-
-  if [[ ! -f "${WC_PACKAGES_FILE}" ]]; then
+  if [[ -n "${WC_PACKAGES_FILE:-}" && ! -f "${WC_PACKAGES_FILE}" ]]; then
     log_err "Manifiesto de paquetes no encontrado: ${WC_PACKAGES_FILE}"
     return 1
+  fi
+  if [[ -z "${WC_PACKAGES_FILE:-}" && -z "${WC_DUOS_JSON:-}" && -z "${WC_BOOTSTRAP_JSON:-}" && -z "${WC_STORAGE_JSON:-}" ]]; then
+    log_ok "Sin packages.json ni catálogos hermanos configurados; se omite reconciliación de paquetes."
+    return 0
   fi
 
   if ! command -v jq >/dev/null 2>&1; then
@@ -175,7 +191,9 @@ system_packages_converge() {
     return 0
   fi
 
-  system_packages_reconcile_pacman "${WC_PACKAGES_FILE}"
-  system_packages_reconcile_aur "${WC_PACKAGES_FILE}"
+  system_packages_reconcile_pacman "${WC_PACKAGES_FILE:-}"
+  if [[ -n "${WC_PACKAGES_FILE:-}" && -f "${WC_PACKAGES_FILE}" ]]; then
+    system_packages_reconcile_aur "${WC_PACKAGES_FILE}"
+  fi
   system_packages_ensure_java21
 }

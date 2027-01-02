@@ -39,10 +39,20 @@ step_07_enable_timers() {
   fi
 
   if ! is_real_system; then
-    local u
+    local u wants_dir wants_link
+    wants_dir="$(path_join "etc/systemd/system/multi-user.target.wants")"
     for u in "${units[@]}"; do
-      log_change "Habilitar unidad systemd (sandbox): ${u}"
-      record_change
+      wants_link="${wants_dir}/${u}"
+      if [[ -L "$wants_link" || -f "$wants_link" ]]; then
+        log_ok "Unidad habilitada (sandbox): ${u}"
+      else
+        log_change "Habilitar unidad systemd (sandbox): ${u}"
+        record_change
+        if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+          install -d -m 755 "$wants_dir"
+          ln -sfn "/usr/lib/systemd/system/${u}" "$wants_link"
+        fi
+      fi
     done
     return 0
   fi
@@ -53,17 +63,23 @@ step_07_enable_timers() {
     return 0
   }
 
-  run_cmd systemctl daemon-reload
+  local unit_en="" list_out="" units_changed=false
 
-  local unit_en
   for unit_en in "${units[@]}"; do
     if [[ "$unit_en" == "sandbox-btrfs-boot-reset.service" ]] && ! should_manage_user "sandbox"; then
+      continue
+    fi
+    list_out="$(systemctl list-unit-files "$unit_en" --no-legend 2>/dev/null || true)"
+    if [[ -z "$list_out" ]]; then
+      log_ok "Unidad opcional no instalada; se omite: ${unit_en}"
       continue
     fi
     if ! systemctl is-enabled --quiet "$unit_en" 2>/dev/null; then
       log_change "Habilitar unidad systemd: ${unit_en}"
       record_change
+      units_changed=true
       if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+        systemctl daemon-reload
         systemctl enable --now "$unit_en" 2>/dev/null || systemctl enable "$unit_en" 2>/dev/null || true
       fi
     else
@@ -71,9 +87,11 @@ step_07_enable_timers() {
     fi
   done
 
-  # rclone-gdrive-mount.service es gestionado por 10-storage/run_onchange_after_30 (haku).
-  if command -v udevadm >/dev/null 2>&1; then
-    run_cmd udevadm control --reload-rules || true
+  if [[ "$units_changed" == true && "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+    systemctl daemon-reload
+    if command -v udevadm >/dev/null 2>&1; then
+      udevadm control --reload-rules || true
+    fi
   fi
 }
 

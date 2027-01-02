@@ -32,6 +32,66 @@ _converge_bool() {
   printf '%s\n' "${val:-$fallback}"
 }
 
+_multi_user_write_disposable_list() {
+  local dst="" tmp=""
+  local -a disp_non_amnesic=()
+  dst="$(path_join "etc/workstation-converge/disposable-users")"
+
+  if [[ -n "${WC_PROFILES_JSON:-}" ]]; then
+    mapfile -t disp_non_amnesic < <(profiles_list_users disposable-non-amnesic)
+  fi
+
+  tmp="$(mktemp "${TMPDIR:-/tmp}/wc-disp-users.XXXXXX")"
+  {
+    printf '# Managed by workstation-converge (from profiles.yaml)\n'
+    local u=""
+    for u in "${disp_non_amnesic[@]}"; do
+      [[ -n "$u" ]] && printf '%s\n' "$u"
+    done
+  } > "$tmp"
+
+  if [[ -f "$dst" ]] && cmp -s "$tmp" "$dst"; then
+    rm -f "$tmp"
+    return 0
+  fi
+
+  log_change "Actualizar lista de cuentas desechables en ${dst}"
+  record_change
+  if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+    install -Dm644 "$tmp" "$dst"
+  fi
+  rm -f "$tmp"
+}
+
+_multi_user_prune_revoked_sudoers() {
+  local sdir="" u="" f=""
+  local -a revoked=()
+  sdir="$(sudoers_dir_path)"
+  [[ -d "$sdir" ]] || return 0
+
+  if [[ -n "${WC_PROFILES_JSON:-}" ]]; then
+    mapfile -t revoked < <(profiles_list_users revoked-sudo)
+  fi
+  revoked+=("niri-test" "omarchy-test")
+
+  local -A seen=()
+  for u in "${revoked[@]}"; do
+    [[ -n "$u" ]] || continue
+    [[ -z "${seen["$u"]:-}" ]] || continue
+    seen["$u"]=1
+    [[ "$u" == "root" || "$u" == "${WC_ADMIN_USER:-}" ]] && continue
+    for f in "${sdir}/04_${u}" "${sdir}/zz_04_${u}"; do
+      if [[ -e "$f" || -L "$f" ]]; then
+        log_change "Retirar regla sudoers revocada/obsoleta: ${f}"
+        record_change
+        if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+          rm -f -- "$f"
+        fi
+      fi
+    done
+  done
+}
+
 system_multi_user_sudoers() {
   echo ""
   log_info "=== [Sistema] Sudoers declarativo (%wheel y NOPASSWD) ==="
@@ -44,8 +104,13 @@ system_multi_user_sudoers() {
   fi
 
   sudoers_converge false
+  _multi_user_prune_revoked_sudoers
 
-  if [[ -n "${WC_PROFILES_JSON:-}" ]] && jq -e '.users.guest | .enabled == true and .amnesic != ""' <<< "$WC_PROFILES_JSON" >/dev/null 2>&1; then
+  local -a amnesic_users=()
+  if [[ -n "${WC_PROFILES_JSON:-}" ]]; then
+    mapfile -t amnesic_users < <(profiles_list_users amnesic)
+  fi
+  if (( ${#amnesic_users[@]} > 0 )); then
     install_managed_file "/etc/sudoers.d/99_guest-deny" "0440" "root:root"
   fi
 }
@@ -74,21 +139,25 @@ system_multi_user_accounts() {
     if [[ -n "${WC_DISPOSABLE_USERS_RAW:-}" ]]; then
       amnesic_only_run
     else
-      log_ok "Sin usuarios amnésicos habilitados en profiles.yaml."
+      log_ok "Sin usuarios desechables/amnésicos habilitados en profiles.yaml."
     fi
   else
     log_ok "Usuarios amnésicos desactivados en workstation.yaml (amnesic: false)."
   fi
 
-  # Limpiar semillas amnésicas obsoletas de usuarios deshabilitados o ya no desechables
+  if [[ -n "${WC_PROFILES_JSON:-}" ]]; then
+    _multi_user_write_disposable_list
+  fi
+
+  # Limpiar cualquier semilla *.tar obsoleta de usuarios deshabilitados o no desechables
   local seeds_dir="" u="" seed_file=""
   seeds_dir="$(path_join "var/lib/workstation-converge/home-seeds")"
   if [[ -n "${WC_PROFILES_JSON:-}" && -d "$seeds_dir" ]]; then
-    for u in guest sandbox niri-upstream nyxuri-upstream; do
-      seed_file="${seeds_dir}/${u}.tar"
+    for seed_file in "${seeds_dir}"/*.tar; do
       [[ -f "$seed_file" ]] || continue
+      u="$(basename "$seed_file" .tar)"
       if ! jq -e --arg u "$u" '.users[$u] | .enabled == true and .disposable == true' <<< "$WC_PROFILES_JSON" >/dev/null 2>&1; then
-        log_change "Retirar semilla amnésica obsoleta ${seed_file} (${u} deshabilitado o no desechable)"
+        log_change "Retirar semilla obsoleta ${seed_file} (${u} deshabilitado o no desechable)"
         record_change
         if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
           rm -f -- "$seed_file"
@@ -111,11 +180,14 @@ system_multi_user_layers() {
   log_info "=== [Sistema] Capas declarativas (02, 04, 05, 07) ==="
 
   if [[ "$(_converge_bool layer_02 false)" == "true" ]]; then
-    if [[ -z "${WC_WALLPAPERS_DIR:-}" ]]; then
-      WC_WALLPAPERS_DIR="$(jq -r '.wallpapers_dir // empty' <<< "${WC_CONVERGE_JSON:-{}}")"
+    if [[ -z "${WC_WALLPAPERS_DIR:-}" && -n "${WC_CONVERGE_JSON:-}" ]]; then
+      WC_WALLPAPERS_DIR="$(jq -r '.wallpapers_dir // empty' <<< "$WC_CONVERGE_JSON")"
     fi
-    if [[ -z "${WC_WALLPAPERS_REPO:-}" ]]; then
-      WC_WALLPAPERS_REPO="$(jq -r '.wallpapers_repo // empty' <<< "${WC_CONVERGE_JSON:-{}}")"
+    if [[ -z "${WC_WALLPAPERS_REPO:-}" && -n "${WC_CONVERGE_JSON:-}" ]]; then
+      WC_WALLPAPERS_REPO="$(jq -r '.wallpapers_repo // empty' <<< "$WC_CONVERGE_JSON")"
+    fi
+    if [[ -z "${WC_WALLPAPERS_BRANCH:-}" && -n "${WC_CONVERGE_JSON:-}" ]]; then
+      WC_WALLPAPERS_BRANCH="$(jq -r '.wallpapers_branch // empty' <<< "$WC_CONVERGE_JSON")"
     fi
     # shellcheck source=../layers/02-wallpapers.sh
     source "${WC_LIB_DIR}/layers/02-wallpapers.sh"
@@ -123,25 +195,17 @@ system_multi_user_layers() {
   fi
 
   if [[ "$(_converge_bool layer_04 false)" == "true" ]]; then
-    local saved_only_user="${WC_ONLY_USER}"
-    # Sin --only-user, layer_04 ejecutaría alexsh aunque esté enabled: false
-    if [[ -z "${WC_ONLY_USER}" && -n "${WC_PROFILES_JSON:-}" ]]; then
-      if ! jq -e '.users.alexsh.enabled == true' <<< "$WC_PROFILES_JSON" >/dev/null 2>&1; then
-        WC_ONLY_USER="niri"
-      fi
-    fi
     # shellcheck source=../layers/04-desktops.sh
     source "${WC_LIB_DIR}/layers/04-desktops.sh"
     layer_04_run
-    WC_ONLY_USER="$saved_only_user"
   fi
 
   if [[ "$(_converge_bool layer_05 false)" == "true" ]]; then
-    if [[ -z "${WC_NVIMS_DIR:-}" ]]; then
-      WC_NVIMS_DIR="$(jq -r '.nvims_dir // empty' <<< "${WC_CONVERGE_JSON:-{}}")"
+    if [[ -z "${WC_NVIMS_DIR:-}" && -n "${WC_CONVERGE_JSON:-}" ]]; then
+      WC_NVIMS_DIR="$(jq -r '.nvims_dir // empty' <<< "$WC_CONVERGE_JSON")"
     fi
-    if [[ -z "${WC_NVIMS_REPOS_RAW:-}" ]]; then
-      WC_NVIMS_REPOS_RAW="$(jq -r '(.nvims_repos // []) | join(" ")' <<< "${WC_CONVERGE_JSON:-{}}")"
+    if [[ -z "${WC_NVIMS_REPOS_RAW:-}" && -n "${WC_CONVERGE_JSON:-}" ]]; then
+      WC_NVIMS_REPOS_RAW="$(jq -r '(.nvims_repos // []) | join(" ")' <<< "$WC_CONVERGE_JSON")"
     fi
     # shellcheck source=../layers/05-neovim.sh
     source "${WC_LIB_DIR}/layers/05-neovim.sh"

@@ -202,11 +202,82 @@ system_storage_workspace_perms() {
   fi
 }
 
+system_storage_ensure_base_packages() {
+  [[ -n "${WC_STORAGE_JSON:-}" ]] || return 0
+  [[ "${WC_SKIP_PACKAGES:-false}" == true || "${RF_SKIP_SYSTEM_PACKAGES:-0}" == "1" ]] && return 0
+
+  local pac_bin="${WC_PACMAN_BIN:-pacman}"
+  if [[ -z "${WC_PACMAN_BIN:-}" ]] && ! command -v pacman >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local pkg=""
+  local -a missing=()
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] || continue
+    if ! "$pac_bin" -Qi "$pkg" >/dev/null 2>&1; then
+      missing+=("$pkg")
+    fi
+  done < <(jq -r '(.base_packages // [])[]' <<< "$WC_STORAGE_JSON")
+
+  if (( ${#missing[@]} == 0 )); then
+    return 0
+  fi
+
+  log_change "Instalar paquetes base de almacenamiento: ${missing[*]}"
+  record_change
+  if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+    "$pac_bin" -S --needed --noconfirm "${missing[@]}"
+  fi
+}
+
+system_storage_workspace_symlinks() {
+  [[ -n "${WC_WORKSPACE_JSON:-}" ]] || return 0
+  local zroot_rel="" ws_rel="" zroot="" ws_dir=""
+  zroot_rel="$(_storage_json_get '.zroot' '/z')"
+  ws_rel="$(_workspace_json_get '.dir' 'pj-omarchy')"
+  zroot="$(path_join "${zroot_rel#/}")"
+  ws_dir="$(path_join "${zroot_rel#/}/${ws_rel#/}")"
+
+  local link_rel="" target_rel="" link_path="" target_path="" cur_target=""
+  while IFS=$'\t' read -r link_rel target_rel; do
+    [[ -n "$link_rel" && -n "$target_rel" ]] || continue
+    link_path="${zroot}/${link_rel#/}"
+    target_path="${ws_dir}/${target_rel#/}"
+
+    if [[ -d "$link_path" && ! -L "$link_path" ]]; then
+      log_err "La ruta '${link_path}' es un directorio real y no un enlace simbólico; no se sobrescribirá."
+      return 1
+    fi
+
+    if [[ ! -e "$target_path" ]]; then
+      log_ok "Destino de symlink ${target_path} no existe todavía; se omite ${link_path}."
+      continue
+    fi
+
+    if [[ -L "$link_path" ]]; then
+      cur_target="$(readlink "$link_path")"
+      if [[ "$cur_target" == "$target_path" ]]; then
+        log_ok "Symlink ${link_path} -> ${target_path} ya está convergido."
+        continue
+      fi
+    fi
+
+    log_change "Converger symlink ${link_path} -> ${target_path}"
+    record_change
+    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+      ln -sfn "$target_path" "$link_path"
+    fi
+  done < <(jq -r '(.symlinks // [])[] | [.link, .target] | @tsv' <<< "$WC_WORKSPACE_JSON")
+}
+
 system_storage_converge() {
   echo ""
   log_info "=== [Sistema] Almacenamiento compartido y permisos de workspace ==="
+  system_storage_ensure_base_packages
   system_storage_ensure_zroot
   if [[ "${WC_ROLE_RESOLVED:-padre}" == "padre" ]]; then
     system_storage_workspace_perms
+    system_storage_workspace_symlinks
   fi
 }

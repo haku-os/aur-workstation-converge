@@ -21,6 +21,10 @@ WC_STORAGE_JSON=""
 WC_WORKSTATION_JSON=""
 WC_CONVERGE_JSON=""
 WC_WORKSPACE_JSON=""
+WC_DUOS_JSON=""
+WC_BOOTSTRAP_JSON=""
+WC_SYNCHUB_JSON=""
+WC_GOOGLE_DEV_JSON=""
 WC_HAKU_ROOT_RESOLVED=""
 WC_ROLE_RESOLVED=""
 
@@ -61,22 +65,32 @@ _profiles_derive_haku_root() {
 _profiles_load_optional_yaml() {
   local path="$1"
   local expected_key="$2"
+  local expected_type="${3:-dict}"
+  local empty_json="{}"
+  [[ "$expected_type" == "list" ]] && empty_json="[]"
 
   if [[ -z "$path" || ! -f "$path" ]]; then
-    printf '{}\n'
+    printf '%s\n' "$empty_json"
     return 0
   fi
 
-  python3 - "$path" "$expected_key" <<'PY'
+  python3 - "$path" "$expected_key" "$expected_type" <<'PY'
 import json, sys, yaml
 
-path, expected_key = sys.argv[1], sys.argv[2]
+path, expected_key, expected_type = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     with open(path, "r", encoding="utf-8") as fh:
         data = yaml.safe_load(fh)
 except Exception as exc:
     print(f"Error al parsear YAML '{path}': {exc}", file=sys.stderr)
     sys.exit(1)
+
+if expected_type == "list":
+    if not isinstance(data, dict) or expected_key not in data or not isinstance(data[expected_key], list):
+        print(f"Esquema inválido en '{path}': se esperaba lista raíz '{expected_key}'.", file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps(data[expected_key], ensure_ascii=False))
+    sys.exit(0)
 
 if not isinstance(data, dict) or expected_key not in data or not isinstance(data[expected_key], dict):
     print(f"Esquema inválido en '{path}': se esperaba objeto raíz '{expected_key}'.", file=sys.stderr)
@@ -216,12 +230,20 @@ profiles_load() {
   local workstation_yaml="${WC_WORKSTATION_CONFIG:-${data_dir}/workstation.yaml}"
   local converge_yaml="${WC_CONVERGE_CONFIG:-${data_dir}/converge.yaml}"
   local workspace_yaml="${WC_WORKSPACE_CONFIG:-${data_dir}/workspace.yaml}"
+  local duos_yaml="${WC_DUOS_CONFIG:-${data_dir}/duos.yaml}"
+  local bootstrap_yaml="${WC_BOOTSTRAP_CONFIG:-${data_dir}/bootstrap.yaml}"
+  local synchub_yaml="${WC_SYNCHUB_CONFIG:-${data_dir}/synchub.yaml}"
+  local google_dev_yaml="${WC_GOOGLE_DEV_CONFIG:-${data_dir}/google-dev.yaml}"
 
   WC_PACMAN_REPO_JSON="$(_profiles_load_optional_yaml "$pacman_repo_yaml" "pacman_repo")" || return 1
   WC_STORAGE_JSON="$(_profiles_load_optional_yaml "$storage_yaml" "storage")" || return 1
   WC_WORKSTATION_JSON="$(_profiles_load_optional_yaml "$workstation_yaml" "workstation")" || return 1
   WC_CONVERGE_JSON="$(_profiles_load_optional_yaml "$converge_yaml" "converge")" || return 1
   WC_WORKSPACE_JSON="$(_profiles_load_optional_yaml "$workspace_yaml" "workspace")" || return 1
+  WC_DUOS_JSON="$(_profiles_load_optional_yaml "$duos_yaml" "duos" "list")" || return 1
+  WC_BOOTSTRAP_JSON="$(_profiles_load_optional_yaml "$bootstrap_yaml" "bootstrap")" || return 1
+  WC_SYNCHUB_JSON="$(_profiles_load_optional_yaml "$synchub_yaml" "synchub")" || return 1
+  WC_GOOGLE_DEV_JSON="$(_profiles_load_optional_yaml "$google_dev_yaml" "google_dev")" || return 1
 
   # Resolver rol: flag explícito > HAKU_ROLE > workstation.yaml > padre
   local yaml_role=""
@@ -240,12 +262,14 @@ profiles_load() {
     WC_PACKAGES_FILE="${WC_HAKU_ROOT_RESOLVED}/assets/packages.json"
   fi
 
-  # Poblar listas de usuarios desde profiles.yaml si no fueron sobrescritas por flags
+  # Poblar listas de usuarios desde profiles.yaml si no fueron sobrescritas por flags:
+  # - WC_USERS_RAW: SOLO perfiles base (enabled == true y disposable == false) -> wheel/sudoers
+  # - WC_DISPOSABLE_USERS_RAW: TODOS los perfiles disposable == true habilitados -> sin wheel/sudoers
   if [[ -z "${WC_USERS_RAW:-}" ]]; then
-    WC_USERS_RAW="$(profiles_list_users persistent | paste -sd ' ' -)"
+    WC_USERS_RAW="$(profiles_list_users base | paste -sd ' ' -)"
   fi
   if [[ -z "${WC_DISPOSABLE_USERS_RAW:-}" ]]; then
-    WC_DISPOSABLE_USERS_RAW="$(profiles_list_users amnesic | paste -sd ' ' -)"
+    WC_DISPOSABLE_USERS_RAW="$(profiles_list_users disposable | paste -sd ' ' -)"
   fi
   if [[ -z "${WC_LINGER_USERS_RAW:-}" ]]; then
     WC_LINGER_USERS_RAW="$(profiles_list_users linger | paste -sd ' ' -)"
@@ -272,6 +296,8 @@ profiles_list_users() {
     amnesic)    jq_filter='.users | to_entries[] | select(.value.enabled == true and .value.amnesic != "") | .key' ;;
     linger)     jq_filter='.users | to_entries[] | select(.value.enabled == true and .value.linger == true) | .key' ;;
     base)       jq_filter='.users | to_entries[] | select(.value.enabled == true and .value.disposable == false) | .key' ;;
+    disposable-non-amnesic) jq_filter='.users | to_entries[] | select(.value.enabled == true and .value.disposable == true and .value.amnesic == "") | .key' ;;
+    revoked-sudo) jq_filter='.users | to_entries[] | select(.value.enabled == false or .value.disposable == true) | .key' ;;
     *)
       log_err "Categoría de usuarios desconocida en profiles_list_users: '${kind}'"
       return 2

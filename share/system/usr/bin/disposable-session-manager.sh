@@ -4,7 +4,18 @@ set -euo pipefail
 # shellcheck source=/dev/null
 source /usr/lib/workstation-converge/session-home.sh
 
-readonly -a DISPOSABLE_USERS=(niri-upstream niri-test nyxuri-upstream omarchy-test)
+DISPOSABLE_USERS_FILE="${WC_DISPOSABLE_USERS_FILE:-/etc/workstation-converge/disposable-users}"
+DISPOSABLE_USERS=()
+if [[ -r "$DISPOSABLE_USERS_FILE" ]]; then
+  while IFS= read -r _du_line; do
+    _du_line="${_du_line%%#*}"
+    _du_line="${_du_line//[[:space:]]/}"
+    [[ -n "$_du_line" ]] && DISPOSABLE_USERS+=("$_du_line")
+  done < "$DISPOSABLE_USERS_FILE"
+else
+  DISPOSABLE_USERS=(niri-upstream hypr-upstream niri-test nyxuri-upstream omarchy-test)
+fi
+readonly -a DISPOSABLE_USERS
 
 disposable_user() {
   local user

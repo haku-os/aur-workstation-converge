@@ -82,40 +82,78 @@ system_extras_t3code_hosts() {
 }
 
 system_extras_gitconfig_safe_dirs() {
-  local cfg="" dir="" existing=""
+  local cfg="" dir="" entry="" has_dups=false
   local -a needed=(
     "/z" "/z/*"
     "/zt" "/zt/*"
     "/z-drive" "/z-drive/*"
     "/z-home-repos" "/z-home-repos/*"
   )
-  local -a missing=()
+  if [[ "${WC_ROLE_RESOLVED:-padre}" == "padre" ]]; then
+    local zroot_rel="/z" ws_rel="pj-omarchy" ws_abs=""
+    if [[ -n "${WC_STORAGE_JSON:-}" ]]; then
+      zroot_rel="$(jq -r '.zroot // "/z"' <<< "$WC_STORAGE_JSON")"
+    fi
+    if [[ -n "${WC_WORKSPACE_JSON:-}" ]]; then
+      ws_rel="$(jq -r '.dir // "pj-omarchy"' <<< "$WC_WORKSPACE_JSON")"
+    fi
+    ws_abs="${zroot_rel%/}/${ws_rel#/}"
+    needed+=("$ws_abs" "${ws_abs}/*")
+  fi
 
   cfg="$(path_join "etc/gitconfig")"
   command -v git >/dev/null 2>&1 || return 0
 
-  existing="$(git config --file "$cfg" --get-all safe.directory 2>/dev/null || true)"
+  local -a current=() missing=()
+  local -A seen=() rewritten=()
+  mapfile -t current < <(git config --file "$cfg" --get-all safe.directory 2>/dev/null || true)
+
+  for entry in "${current[@]}"; do
+    [[ -n "$entry" ]] || continue
+    if [[ -n "${seen["$entry"]:-}" ]]; then
+      has_dups=true
+    else
+      seen["$entry"]=1
+    fi
+  done
+
   for dir in "${needed[@]}"; do
-    if ! grep -Fxq "$dir" <<< "$existing"; then
+    if [[ -z "${seen["$dir"]:-}" ]]; then
       missing+=("$dir")
     fi
   done
 
-  if (( ${#missing[@]} == 0 )); then
-    log_ok "${cfg} ya declara safe.directory compartidos."
+  if [[ "$has_dups" == false && ${#missing[@]} -eq 0 ]]; then
+    log_ok "${cfg} ya declara safe.directory compartidos sin duplicados."
     return 0
   fi
 
-  log_change "Agregar ${#missing[@]} safe.directory en ${cfg}"
-  record_change
-  if [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]]; then
-    return 0
+  if [[ "$has_dups" == true ]]; then
+    log_change "Deduplicar entradas safe.directory en ${cfg}"
+    record_change
+    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+      install -d -m 755 "${cfg%/*}"
+      git config --file "$cfg" --unset-all safe.directory
+      for entry in "${current[@]}"; do
+        [[ -n "$entry" ]] || continue
+        if [[ -z "${rewritten["$entry"]:-}" ]]; then
+          rewritten["$entry"]=1
+          git config --file "$cfg" --add safe.directory "$entry"
+        fi
+      done
+    fi
   fi
 
-  install -d -m 755 "${cfg%/*}"
-  for dir in "${missing[@]}"; do
-    git config --file "$cfg" --add safe.directory "$dir"
-  done
+  if (( ${#missing[@]} > 0 )); then
+    log_change "Agregar ${#missing[@]} safe.directory en ${cfg}"
+    record_change
+    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+      install -d -m 755 "${cfg%/*}"
+      for dir in "${missing[@]}"; do
+        git config --file "$cfg" --add safe.directory "$dir"
+      done
+    fi
+  fi
 }
 
 system_extras_display_manager_sddm() {
@@ -342,6 +380,88 @@ system_extras_xdg_trash() {
   done
 }
 
+system_extras_synchub_timers() {
+  [[ -n "${WC_SYNCHUB_JSON:-}" ]] || return 0
+  local -a timers=()
+  mapfile -t timers < <(jq -r '(.timers // [])[]' <<< "$WC_SYNCHUB_JSON")
+  (( ${#timers[@]} > 0 )) || return 0
+
+  local cfg_rel="" cfg="" section=""
+  cfg_rel="$(jq -r '.config_file // "/etc/rclone/rclone.conf"' <<< "$WC_SYNCHUB_JSON")"
+  section="$(jq -r '.remote_section // "gdrive"' <<< "$WC_SYNCHUB_JSON")"
+  cfg="$(path_join "${cfg_rel#/}")"
+
+  if [[ ! -f "$cfg" || ! -r "$cfg" ]] ||
+    ! grep -Fxq "[${section}]" "$cfg" ||
+    grep -Eq 'TU_CLIENT_ID|TU_CLIENT_SECRET|TU_CLAVE_DE_BOVEDA|"access_token":"\.\.\."' "$cfg"; then
+    log_ok "synchub timers omitidos: ${cfg} ausente o sin credenciales reales."
+    return 0
+  fi
+
+  if ! is_real_system && [[ -z "${WC_SYSTEMCTL_BIN:-}" ]]; then
+    return 0
+  fi
+  if [[ -z "${WC_SYSTEMCTL_BIN:-}" ]] && ! command -v systemctl >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local timer="" unit=""
+  for timer in "${timers[@]}"; do
+    [[ -n "$timer" ]] || continue
+    unit="synchub@${timer}.timer"
+    if _sysex_systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+      log_ok "Timer synchub habilitado: ${unit}"
+      continue
+    fi
+    log_change "Habilitar timer synchub: ${unit}"
+    record_change
+    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+      _sysex_systemctl enable --now "$unit"
+    fi
+  done
+}
+
+system_extras_google_dev() {
+  [[ -n "${WC_GOOGLE_DEV_JSON:-}" ]] || return 0
+  local enabled=""
+  enabled="$(jq -r 'if .enabled == true then "true" else "false" end' <<< "$WC_GOOGLE_DEV_JSON")"
+  [[ "$enabled" == "true" ]] || return 0
+
+  local gbin="" java_pkg="" sdk_root="" chrome_link="" components_csv=""
+  gbin="${WC_GOOGLE_DEV_BIN:-$(jq -r '.bin // "/usr/bin/google-dev-setup"' <<< "$WC_GOOGLE_DEV_JSON")}"
+  java_pkg="$(jq -r '.java // "java-21-openjdk"' <<< "$WC_GOOGLE_DEV_JSON")"
+  sdk_root="$(jq -r '.sdk_root // "/opt/android-sdk"' <<< "$WC_GOOGLE_DEV_JSON")"
+  chrome_link="$(jq -r '.chrome_link // "/usr/local/bin/google-chrome"' <<< "$WC_GOOGLE_DEV_JSON")"
+  components_csv="$(jq -r '(.components // []) | join(",")' <<< "$WC_GOOGLE_DEV_JSON")"
+
+  if [[ ! -x "$gbin" ]]; then
+    log_err "google-dev-setup no encontrado o no ejecutable en '${gbin}'."
+    return 1
+  fi
+
+  local -a args=(--java "$java_pkg" --sdk-root "$sdk_root" --chrome-link "$chrome_link")
+  [[ -n "$components_csv" ]] && args+=(--components "$components_csv")
+
+  local check_out="" rc=0
+  check_out="$("$gbin" "${args[@]}" --check 2>&1)" || rc=$?
+  if (( rc != 0 )); then
+    printf '%s\n' "$check_out" >&2
+    log_err "google-dev-setup --check falló con exit ${rc}."
+    return "$rc"
+  fi
+
+  if ! grep -q '^\[WARN\]' <<< "$check_out"; then
+    log_ok "Suite Google Dev ya está convergida."
+    return 0
+  fi
+
+  log_change "Converger Suite Google Dev vía ${gbin}"
+  record_change
+  if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+    "$gbin" "${args[@]}"
+  fi
+}
+
 system_extras_converge() {
   echo ""
   log_info "=== [Sistema] Extras de sistema (environment.d, hosts, gitconfig, SDDM, servicios, Trash) ==="
@@ -351,6 +471,8 @@ system_extras_converge() {
   system_extras_display_manager_sddm
   system_extras_purge_grok_cli
   system_extras_timers_and_services
+  system_extras_synchub_timers
+  system_extras_google_dev
   system_extras_user_groups
   system_extras_xdg_trash
 }

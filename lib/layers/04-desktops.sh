@@ -31,34 +31,47 @@ step_04_build_dir() {
   fi
 }
 
+_layer04_shell_enabled() {
+  local family="$1"
+  [[ -n "${WC_PROFILES_JSON:-}" ]] || return 0
+  jq -e --arg fam "$family" '
+    . as $root |
+    any(.users | to_entries[]; .value.enabled == true and (($root.recipes[.value.recipe].shell // "") | startswith($fam)))
+  ' <<< "$WC_PROFILES_JSON" >/dev/null 2>&1
+}
+
 step_04_desktop_installers() {
   local -a args=(--embedded --skip-chezmoi)
   [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]] && args+=(--dry-run)
   [[ "${WC_SKIP_BUILDS}" == true ]] && args+=(--skip-builds)
 
-  if [[ "${WC_ONLY_USER}" == "niri-haku" && -n "${WC_HAKU_INSTALLER}" && -x "${WC_HAKU_INSTALLER}" ]]; then
-    log_info "Delegando en ${WC_HAKU_INSTALLER}"
-    INVOKING_USER="${WC_ADMIN_USER}" BUILD_DIR="${WC_BUILD_DIR}" bash "${WC_HAKU_INSTALLER}" "${args[@]}"
-  elif [[ -z "${WC_ONLY_USER}" || "${WC_ONLY_USER}" == niri* ]] && [[ -n "${WC_CLAVIS_INSTALLER}" && -x "${WC_CLAVIS_INSTALLER}" ]]; then
-    [[ -n "${WC_ONLY_USER}" ]] && args+=(--user "${WC_ONLY_USER}")
-    log_info "Delegando en ${WC_CLAVIS_INSTALLER}"
-    INVOKING_USER="${WC_ADMIN_USER}" BUILD_DIR="${WC_BUILD_DIR}" bash "${WC_CLAVIS_INSTALLER}" "${args[@]}"
-  elif [[ -z "${WC_ONLY_USER}" || "${WC_ONLY_USER}" == niri* ]]; then
-    # shellcheck source=../desktops/clavis.sh
-    source "${WC_LIB_DIR}/desktops/clavis.sh"
-    clavis_run layer-04
+  if _layer04_shell_enabled "clavis"; then
+    if [[ "${WC_ONLY_USER}" == "niri-haku" && -n "${WC_HAKU_INSTALLER}" && -x "${WC_HAKU_INSTALLER}" ]]; then
+      log_info "Delegando en ${WC_HAKU_INSTALLER}"
+      INVOKING_USER="${WC_ADMIN_USER}" BUILD_DIR="${WC_BUILD_DIR}" bash "${WC_HAKU_INSTALLER}" "${args[@]}"
+    elif [[ -z "${WC_ONLY_USER}" || "${WC_ONLY_USER}" == niri* ]] && [[ -n "${WC_CLAVIS_INSTALLER}" && -x "${WC_CLAVIS_INSTALLER}" ]]; then
+      [[ -n "${WC_ONLY_USER}" ]] && args+=(--user "${WC_ONLY_USER}")
+      log_info "Delegando en ${WC_CLAVIS_INSTALLER}"
+      INVOKING_USER="${WC_ADMIN_USER}" BUILD_DIR="${WC_BUILD_DIR}" bash "${WC_CLAVIS_INSTALLER}" "${args[@]}"
+    elif [[ -z "${WC_ONLY_USER}" || "${WC_ONLY_USER}" == niri* ]]; then
+      # shellcheck source=../desktops/clavis.sh
+      source "${WC_LIB_DIR}/desktops/clavis.sh"
+      clavis_run layer-04
+    fi
   fi
 
-  if should_manage_user "alexsh" && [[ -n "${WC_ALEXSH_INSTALLER}" && -x "${WC_ALEXSH_INSTALLER}" ]]; then
-    local -a alex_args=(--embedded)
-    [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]] && alex_args+=(--dry-run)
-    [[ "${WC_SKIP_BUILDS}" == true ]] && alex_args+=(--skip-builds)
-    log_info "Delegando en ${WC_ALEXSH_INSTALLER}"
-    INVOKING_USER="${WC_ADMIN_USER}" bash "${WC_ALEXSH_INSTALLER}" "${alex_args[@]}"
-  elif should_manage_user "alexsh"; then
-    # shellcheck source=../desktops/alexsh.sh
-    source "${WC_LIB_DIR}/desktops/alexsh.sh"
-    alexsh_run
+  if should_manage_user "alexsh" && _layer04_shell_enabled "alexsh"; then
+    if [[ -n "${WC_ALEXSH_INSTALLER}" && -x "${WC_ALEXSH_INSTALLER}" ]]; then
+      local -a alex_args=(--embedded)
+      [[ "${WC_DRY_RUN}" == true || "${WC_CHECK_ONLY}" == true ]] && alex_args+=(--dry-run)
+      [[ "${WC_SKIP_BUILDS}" == true ]] && alex_args+=(--skip-builds)
+      log_info "Delegando en ${WC_ALEXSH_INSTALLER}"
+      INVOKING_USER="${WC_ADMIN_USER}" bash "${WC_ALEXSH_INSTALLER}" "${alex_args[@]}"
+    else
+      # shellcheck source=../desktops/alexsh.sh
+      source "${WC_LIB_DIR}/desktops/alexsh.sh"
+      alexsh_run
+    fi
   fi
 }
 
@@ -67,6 +80,9 @@ step_04_nyxuri() {
     return 0
   fi
   if [[ -n "${WC_ONLY_USER}" && "${WC_ONLY_USER}" != nyxuri* ]]; then
+    return 0
+  fi
+  if ! _layer04_shell_enabled "nyxuri"; then
     return 0
   fi
 
@@ -96,6 +112,11 @@ step_04_display_manager() {
 
   is_real_system || return 0
   command -v systemctl >/dev/null 2>&1 || return 0
+
+  if [[ ! -f /usr/lib/systemd/system/sddm.service && ! -f /etc/systemd/system/sddm.service ]]; then
+    log_ok "sddm.service no está instalado; se omite habilitación de Display Manager."
+    return 0
+  fi
 
   if ! systemctl is-enabled sddm.service >/dev/null 2>&1 || systemctl is-enabled greetd.service >/dev/null 2>&1; then
     log_change "Habilitar sddm.service y deshabilitar greetd.service"
