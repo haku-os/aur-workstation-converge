@@ -337,5 +337,31 @@ rc=0
 run_wc --check >/dev/null 2>&1 || rc=$?
 assert_eq "0" "$rc" "--check tras converger devuelve exit 0"
 
+# Micro-fix 0.2.0-25 regression:
+# a) Toda llamada a up_ensure_empty_home en lib/ pasa --owner y --group explícitos
+bad_home_calls="$(grep -rn 'up_ensure_empty_home ' "${DIR}/lib" | grep -v 'up_ensure_empty_home()' | grep -v -- '--owner' || true)"
+assert_eq "" "$bad_home_calls" "todas las llamadas a up_ensure_empty_home en lib/ pasan --owner y --group"
+
+# b) up_ensure_empty_home con --owner/--group crea home vacío 0700 correctamente
+if (
+  # shellcheck source=../lib/user-provisioning.sh
+  source "${DIR}/lib/user-provisioning.sh"
+  up_ensure_empty_home --owner "$(id -u)" --group "$(id -g)" "$TMP/disposable-home"
+  [[ -d "$TMP/disposable-home" && "$(stat -c '%a' "$TMP/disposable-home")" == "700" ]]
+); then
+  pass "up_ensure_empty_home --owner --group crea home 0700"
+else
+  fail "up_ensure_empty_home falló"
+fi
+
+# c) _multi_user_prune_revoked_sudoers y 99_guest-deny usan _sudoers_read / sudoers_ensure_file
+if grep -Fq "_sudoers_read test -d" "${DIR}/lib/system/multi-user.sh" &&
+   grep -Fq "_sudoers_read test -e" "${DIR}/lib/system/multi-user.sh" &&
+   grep -Fq 'sudoers_ensure_file "99_guest-deny"' "${DIR}/lib/system/multi-user.sh"; then
+  pass "multi-user.sh usa _sudoers_read y sudoers_ensure_file para 99_guest-deny y poda"
+else
+  fail "multi-user.sh no usa _sudoers_read / sudoers_ensure_file"
+fi
+
 printf 'Resumen test-rv-blockers: %d OK, %d FAIL\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

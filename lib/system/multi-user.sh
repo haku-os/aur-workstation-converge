@@ -67,7 +67,7 @@ _multi_user_prune_revoked_sudoers() {
   local sdir="" u="" f=""
   local -a revoked=()
   sdir="$(sudoers_dir_path)"
-  [[ -d "$sdir" ]] || return 0
+  _sudoers_read test -d "$sdir" || return 0
 
   if [[ -n "${WC_PROFILES_JSON:-}" ]]; then
     mapfile -t revoked < <(profiles_list_users revoked-sudo)
@@ -81,7 +81,7 @@ _multi_user_prune_revoked_sudoers() {
     seen["$u"]=1
     [[ "$u" == "root" || "$u" == "${WC_ADMIN_USER:-}" ]] && continue
     for f in "${sdir}/04_${u}" "${sdir}/zz_04_${u}"; do
-      if [[ -e "$f" || -L "$f" ]]; then
+      if _sudoers_read test -e "$f" || _sudoers_read test -L "$f"; then
         log_change "Retirar regla sudoers revocada/obsoleta: ${f}"
         record_change
         if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
@@ -111,7 +111,10 @@ system_multi_user_sudoers() {
     mapfile -t amnesic_users < <(profiles_list_users amnesic)
   fi
   if (( ${#amnesic_users[@]} > 0 )); then
-    install_managed_file "/etc/sudoers.d/99_guest-deny" "0440" "root:root"
+    sudoers_ensure_file "99_guest-deny" \
+      "# Bloqueo total e inapelable de sudo para usuarios amnésicos/sandbox" \
+      "guest ALL=(ALL:ALL) !ALL" \
+      "sandbox ALL=(ALL:ALL) !ALL"
   fi
 }
 

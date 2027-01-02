@@ -425,7 +425,7 @@ step_01_amnesic_users() {
         log_change "Crear directorio personal 0700 para cuenta desechable '${du}': ${du_home}"
         record_change
         if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
-          up_ensure_empty_home "$du" "$du_home"
+          up_ensure_empty_home --owner "$(id -u "$du")" --group "$(id -g "$du")" "$du_home"
         fi
       fi
     fi
