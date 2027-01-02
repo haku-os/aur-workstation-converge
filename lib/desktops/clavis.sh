@@ -151,12 +151,12 @@ clavis_ensure_quickshell_worktree() {
 
 clavis_build_shared() {
   local niri_dst
-  niri_dst="$(path_join "usr/local/bin/niri")"
+  niri_dst="$(path_join "usr/bin/niri")"
 
   install_managed_file "/usr/bin/pj-niri-cargo-build.sh" "0755" "root:root"
 
-  local key url branch upstream dir
-  for key in niri_edge key_cli clavis_fish_theme my_zsh_prompt; do
+  local url branch upstream dir
+  for key in my_zsh_prompt; do
     url="$(_clavis_repo_field "$key" url)"
     branch="$(_clavis_repo_field "$key" branch)"
     upstream="$(_clavis_repo_field "$key" upstream)"
@@ -165,25 +165,21 @@ clavis_build_shared() {
     ensure_git_repo "$url" "${WC_BUILD_DIR}/${dir}" "$branch" "$upstream" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}" || true
   done
 
-  if [[ ! -x "$niri_dst" ]]; then
-    log_change "Compilar e instalar niri-edge desde ${WC_BUILD_DIR}/niri-edge"
+  local -a missing_flavors=()
+  local flavor_pkg=""
+  for flavor_pkg in niri-edge key-cli clavis-fish-theme; do
+    if ! pacman -Q "$flavor_pkg" >/dev/null 2>&1; then
+      missing_flavors+=("$flavor_pkg")
+    fi
+  done
+  if (( ${#missing_flavors[@]} > 0 )); then
+    log_change "Instalar desktop flavors desde [haku-arch]: ${missing_flavors[*]}"
     record_change
-    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false && -d "${WC_BUILD_DIR}/niri-edge" ]]; then
-      (
-        cd "${WC_BUILD_DIR}/niri-edge"
-        /usr/bin/pj-niri-cargo-build.sh --src-dir "${WC_BUILD_DIR}/niri-edge" --build-user "${WC_ADMIN_USER}"
-        install -Dm755 target/release/niri /usr/local/bin/niri
-        ln -sf /usr/local/bin/niri /usr/bin/niri
-        install -Dm755 resources/niri-session /usr/local/bin/niri-session
-        ln -sf /usr/local/bin/niri-session /usr/bin/niri-session
-        install -Dm644 resources/niri.desktop /usr/share/wayland-sessions/niri.desktop
-        install -Dm644 resources/niri-portals.conf /usr/share/xdg-desktop-portal/niri-portals.conf
-        install -Dm644 resources/niri.service /usr/lib/systemd/user/niri.service
-        install -Dm644 resources/niri-shutdown.target /usr/lib/systemd/user/niri-shutdown.target
-      )
+    if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
+      pacman -S --needed --noconfirm "${missing_flavors[@]}"
     fi
   else
-    log_ok "niri-edge ya instalado en /usr/local/bin/niri."
+    log_ok "Desktop flavors (niri-edge, key-cli, clavis-fish-theme) ya instalados bajo /usr."
   fi
 }
 

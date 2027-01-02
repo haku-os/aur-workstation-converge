@@ -51,8 +51,8 @@ case "$cmd" in
     echo "=== Estado de fork-docs ($DOCS_DIR) ==="
     git -C "$DOCS_DIR" status -sb
     echo ""
-    echo "=== Estado del Repositorio [omarchy-personal] ==="
-    pacman -Sl omarchy-personal 2>/dev/null || echo "Repositorio no sincronizado o inactivo"
+    echo "=== Estado del Repositorio [haku-arch] ==="
+    pacman -Sl haku-arch 2>/dev/null || echo "Repositorio no sincronizado o inactivo"
     echo ""
     echo "=== Paquetes Omarchy Instalados en el Sistema ==="
     pacman -Q omarchy omarchy-settings hola-mundo 2>/dev/null || true
