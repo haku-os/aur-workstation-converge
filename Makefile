@@ -8,6 +8,7 @@ SHELL_FILES := \
 	bin/$(PKGNAME) \
 	bin/workstation-regen-user \
 	bin/workstation-home-diff \
+	bin/workstation-remove-user \
 	lib/common.sh \
 	lib/user-provisioning.sh \
 	lib/sudoers.sh \
@@ -24,6 +25,7 @@ install:
 	install -Dm755 bin/$(PKGNAME) "$(DESTDIR)$(PREFIX)/bin/$(PKGNAME)"
 	install -Dm755 bin/workstation-regen-user "$(DESTDIR)$(PREFIX)/bin/workstation-regen-user"
 	install -Dm755 bin/workstation-home-diff "$(DESTDIR)$(PREFIX)/bin/workstation-home-diff"
+	install -Dm755 bin/workstation-remove-user "$(DESTDIR)$(PREFIX)/bin/workstation-remove-user"
 	install -Dm644 lib/common.sh "$(DESTDIR)$(LIBDIR)/common.sh"
 	install -Dm644 lib/user-provisioning.sh "$(DESTDIR)$(LIBDIR)/user-provisioning.sh"
 	install -Dm644 lib/sudoers.sh "$(DESTDIR)$(LIBDIR)/sudoers.sh"
@@ -91,6 +93,8 @@ test:
 	bash tests/test-alexsh.sh
 	bash tests/test-profiles.sh
 	bash tests/test-system-repo-packages.sh
+	bash tests/test-system-extras-storage-multiuser.sh
+	bash tests/test-remove-user.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done

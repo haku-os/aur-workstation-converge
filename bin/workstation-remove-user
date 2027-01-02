@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set +x
+set -Eeuo pipefail
+
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SELF_DIR="$(dirname "$SELF_PATH")"
+
+if [[ -d "${SELF_DIR}/../lib/workstation-converge" ]]; then
+  WC_LIB_DIR="${SELF_DIR}/../lib/workstation-converge"
+else
+  WC_LIB_DIR="${SELF_DIR}/../lib"
+fi
+
+# shellcheck source=../lib/system/remove-user.sh
+source "${WC_LIB_DIR}/system/remove-user.sh"
+
+if (( $# == 1 )) && [[ "$1" == "-h" || "$1" == "--help" ]]; then
+  cat <<'HELP'
+Uso:
+  sudo workstation-remove-user init
+  sudo workstation-remove-user remove <usuario>
+
+Inicializa el hash salteado sha512-crypt en /etc/haku/remove-user.hash o elimina
+de forma protegida una cuenta local (requiere TTY real, autenticación independiente
+y confirmación explícita del nombre de usuario).
+HELP
+  exit 0
+fi
+
+if (( EUID != 0 )); then
+  remove_user_require_tty
+  if [[ "${1:-}" == "remove" && $# -eq 2 ]]; then
+    remove_user_validate_target "$2" "$(id -un)"
+  fi
+  exec sudo -H -- /usr/bin/bash "$SELF_PATH" "$@"
+fi
+
+remove_user_cli_main "$@"

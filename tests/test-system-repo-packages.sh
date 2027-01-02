@@ -217,6 +217,7 @@ run_wc() {
     --admin-user alice \
     --profiles "$HAKU/dotfiles/.chezmoidata/profiles.yaml" \
     --role padre \
+    --only network,pacman-repo,keyring,pacman-hooks,packages \
     "$@"
 }
 

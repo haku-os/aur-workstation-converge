@@ -149,8 +149,10 @@ Modo declarativo (--profiles):
   --workstation-config <yaml>    Ruta explícita a workstation.yaml
   --converge-config <yaml>       Ruta explícita a converge.yaml
   --workspace-config <yaml>      Ruta explícita a workspace.yaml
-  --only <csv>                   Subsistemas en modo --profiles (network,pacman-repo,keyring,pacman-hooks,packages,all)
+  --only <csv>                   Subsistemas en modo --profiles (network,pacman-repo,keyring,pacman-hooks,packages,storage,system-extras,sudoers,multi-user,layers,all)
   --skip-packages                Omite la reconciliación declarativa de packages.json
+  --remove-user-init             Inicializa /etc/haku/remove-user.hash (requiere TTY real y root)
+  --remove-user <user>           Elimina cuenta local protegida por hash sha512-crypt y TTY real
 
 Selección de alcance:
   --layer <id>[,<id>...]         Capas a ejecutar: 01, 02, 03, 04, 05, 07, all (default: all)
@@ -247,6 +249,19 @@ while [[ $# -gt 0 ]]; do
     --workspace-config) require_flag_val "$1" "$#" "${2:-}"; WC_WORKSPACE_CONFIG="$2"; shift 2 ;;
     --only) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_SUBSYSTEMS="$2"; shift 2 ;;
     --skip-packages) WC_SKIP_PACKAGES=true; shift ;;
+    --remove-user-init)
+      # shellcheck source=../lib/system/remove-user.sh
+      source "${WC_LIB_DIR}/system/remove-user.sh"
+      remove_user_cli_main init
+      exit $?
+      ;;
+    --remove-user)
+      require_flag_val "$1" "$#" "${2:-}"
+      # shellcheck source=../lib/system/remove-user.sh
+      source "${WC_LIB_DIR}/system/remove-user.sh"
+      remove_user_cli_main remove "$2"
+      exit $?
+      ;;
     --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; WC_LAYERS_GIVEN=true; shift 2 ;;
     --sudoers-only) _set_only_mode "sudoers"; shift ;;
     --users-only) _set_only_mode "users"; shift ;;
@@ -357,10 +372,10 @@ _run_declarative_subsystems() {
   IFS=',' read -r -a requested <<< "$raw"
   for item in "${requested[@]}"; do
     case "$item" in
-      all) resolved+=(network pacman-repo keyring pacman-hooks packages) ;;
-      network|pacman-repo|keyring|pacman-hooks|packages) resolved+=("$item") ;;
+      all) resolved+=(network pacman-repo keyring pacman-hooks packages storage sudoers multi-user system-extras layers) ;;
+      network|pacman-repo|keyring|pacman-hooks|packages|storage|system-extras|sudoers|multi-user|layers) resolved+=("$item") ;;
       *)
-        log_err "Subsistema desconocido en --only: '${item}' (válidos: network,pacman-repo,keyring,pacman-hooks,packages,all)."
+        log_err "Subsistema desconocido en --only: '${item}' (válidos: network,pacman-repo,keyring,pacman-hooks,packages,storage,system-extras,sudoers,multi-user,layers,all)."
         exit 2
         ;;
     esac
@@ -376,6 +391,12 @@ _run_declarative_subsystems() {
   source "${WC_LIB_DIR}/system/pacman-hooks.sh"
   # shellcheck source=../lib/system/packages.sh
   source "${WC_LIB_DIR}/system/packages.sh"
+  # shellcheck source=../lib/system/storage.sh
+  source "${WC_LIB_DIR}/system/storage.sh"
+  # shellcheck source=../lib/system/system-extras.sh
+  source "${WC_LIB_DIR}/system/system-extras.sh"
+  # shellcheck source=../lib/system/multi-user.sh
+  source "${WC_LIB_DIR}/system/multi-user.sh"
 
   for item in "${resolved[@]}"; do
     case "$item" in
@@ -384,6 +405,11 @@ _run_declarative_subsystems() {
       keyring) system_keyring_converge ;;
       pacman-hooks) system_pacman_hooks_converge ;;
       packages) system_packages_converge ;;
+      storage) system_storage_converge ;;
+      system-extras) system_extras_converge ;;
+      sudoers) system_multi_user_sudoers ;;
+      multi-user) system_multi_user_accounts ;;
+      layers) system_multi_user_layers ;;
     esac
   done
 }
