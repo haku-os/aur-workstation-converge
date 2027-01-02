@@ -86,7 +86,7 @@ system_storage_ensure_zroot() {
       needs_converge=true
     fi
 
-    if command -v getfacl >/dev/null 2>&1; then
+    if command -v getfacl >/dev/null 2>&1 && { is_real_system || [[ $EUID -eq 0 ]] || getent group "$group" >/dev/null 2>&1; }; then
       if ! _storage_has_required_acls "$zroot" "$group"; then
         log_change "Configurar ACLs requeridas (group:${group}:rwx y default) en ${zroot}"
         record_change
@@ -144,7 +144,7 @@ _storage_detect_workspace_drift() {
     return 0
   fi
 
-  if command -v getfacl >/dev/null 2>&1; then
+  if command -v getfacl >/dev/null 2>&1 && { is_real_system || [[ $EUID -eq 0 ]] || getent group "$group" >/dev/null 2>&1; }; then
     acls="$(getfacl -p "$ws_dir" 2>/dev/null || true)"
     if ! grep -q "^default:group:${group}:rwx" <<< "$acls"; then
       printf 'ACL default:group:%s:rwx ausente en directorio raíz\n' "$group"
