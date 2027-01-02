@@ -12,6 +12,8 @@ SHELL_FILES := \
 	lib/user-provisioning.sh \
 	lib/sudoers.sh \
 	lib/session-home.sh \
+	lib/profiles.sh \
+	lib/system/*.sh \
 	lib/layers/*.sh \
 	lib/desktops/*.sh \
 	tests/*.sh
@@ -26,6 +28,10 @@ install:
 	install -Dm644 lib/user-provisioning.sh "$(DESTDIR)$(LIBDIR)/user-provisioning.sh"
 	install -Dm644 lib/sudoers.sh "$(DESTDIR)$(LIBDIR)/sudoers.sh"
 	install -Dm644 lib/session-home.sh "$(DESTDIR)$(LIBDIR)/session-home.sh"
+	install -Dm644 lib/profiles.sh "$(DESTDIR)$(LIBDIR)/profiles.sh"
+	install -d "$(DESTDIR)$(LIBDIR)/system"
+	install -m644 lib/system/*.sh "$(DESTDIR)$(LIBDIR)/system/"
+	install -Dm644 share/keys/haku-arch.pub.asc "$(DESTDIR)$(DATADIR)/keys/haku-arch.pub.asc"
 	install -Dm644 share/system/etc/pam.d/system-login "$(DESTDIR)$(DATADIR)/pam/system-login"
 	install -d "$(DESTDIR)$(LIBDIR)/layers"
 	install -m644 lib/layers/*.sh "$(DESTDIR)$(LIBDIR)/layers/"
@@ -83,6 +89,8 @@ test:
 	bash tests/test-home-diff.sh
 	bash tests/test-clavis.sh
 	bash tests/test-alexsh.sh
+	bash tests/test-profiles.sh
+	bash tests/test-system-repo-packages.sh
 	@for t in tests/test-layer-*.sh; do \
 		if [ -f "$$t" ]; then bash "$$t"; fi; \
 	done

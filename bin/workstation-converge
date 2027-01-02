@@ -16,12 +16,14 @@ if [[ -d "${SELF_DIR}/../lib/workstation-converge" ]]; then
   WC_LIB_DIR="${SELF_DIR}/../lib/workstation-converge"
   WC_DEFAULT_ASSETS="${SELF_DIR}/../share/workstation-converge/system"
   WC_DEFAULT_SESSION_PAM="${SELF_DIR}/../share/workstation-converge/pam/system-login"
+  WC_DEFAULT_KEYS_DIR="${SELF_DIR}/../share/workstation-converge/keys"
   # El paquete instala share/system/etc en /etc.
   WC_DEFAULT_SUDOERS_CONFIG="/etc/workstation-converge/sudoers.json"
 else
   WC_LIB_DIR="${SELF_DIR}/../lib"
   WC_DEFAULT_ASSETS="${SELF_DIR}/../share/system"
   WC_DEFAULT_SESSION_PAM="${WC_DEFAULT_ASSETS}/etc/pam.d/system-login"
+  WC_DEFAULT_KEYS_DIR="${SELF_DIR}/../share/keys"
   WC_DEFAULT_SUDOERS_CONFIG="${SELF_DIR}/../share/system/etc/workstation-converge/sudoers.json"
 fi
 
@@ -42,6 +44,8 @@ source "${WC_LIB_DIR}/common.sh"
 source "${WC_LIB_DIR}/user-provisioning.sh"
 # shellcheck source=../lib/sudoers.sh
 source "${WC_LIB_DIR}/sudoers.sh"
+# shellcheck source=../lib/profiles.sh
+source "${WC_LIB_DIR}/profiles.sh"
 
 # ------------------------------------------------------------------------------
 # Estado explícito parametrizado (sin listas de usuarios ni repos hardcodeadas)
@@ -49,6 +53,17 @@ source "${WC_LIB_DIR}/sudoers.sh"
 WC_LAYERS_RAW="all"
 WC_LAYERS_GIVEN=false
 WC_ONLY_MODE=""
+WC_PROFILES_FILE=""
+WC_HAKU_ROOT=""
+WC_ROLE=""
+WC_PACMAN_REPO_CONFIG=""
+WC_STORAGE_CONFIG=""
+WC_WORKSTATION_CONFIG=""
+WC_CONVERGE_CONFIG=""
+WC_WORKSPACE_CONFIG=""
+WC_ONLY_SUBSYSTEMS=""
+WC_SKIP_PACKAGES=false
+WC_VALIDATE_PROFILES_ONLY=false
 _set_only_mode() {
   local mode="$1"
   if [[ -n "$WC_ONLY_MODE" && "$WC_ONLY_MODE" != "$mode" ]]; then
@@ -123,6 +138,19 @@ usage() {
   cat <<'EOF'
 Uso:
   workstation-converge [OPCIONES]
+
+Modo declarativo (--profiles):
+  --profiles <path>              Ruta a profiles.yaml (SSoT declarativa de haku, esquema v1)
+  --validate-profiles            Valida el esquema de --profiles y termina sin mutar
+  --haku-root <dir>              Raíz del repo haku (derivada de --profiles si se omite)
+  --role <padre|hija>            Rol del host (default: workstation.yaml / HAKU_ROLE / padre)
+  --pacman-repo-config <yaml>    Ruta explícita a pacman-repo.yaml
+  --storage-config <yaml>        Ruta explícita a storage.yaml
+  --workstation-config <yaml>    Ruta explícita a workstation.yaml
+  --converge-config <yaml>       Ruta explícita a converge.yaml
+  --workspace-config <yaml>      Ruta explícita a workspace.yaml
+  --only <csv>                   Subsistemas en modo --profiles (network,pacman-repo,keyring,pacman-hooks,packages,all)
+  --skip-packages                Omite la reconciliación declarativa de packages.json
 
 Selección de alcance:
   --layer <id>[,<id>...]         Capas a ejecutar: 01, 02, 03, 04, 05, 07, all (default: all)
@@ -208,6 +236,17 @@ EOF
 # ------------------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --profiles) require_flag_val "$1" "$#" "${2:-}"; WC_PROFILES_FILE="$2"; shift 2 ;;
+    --validate-profiles) WC_VALIDATE_PROFILES_ONLY=true; shift ;;
+    --haku-root) require_flag_val "$1" "$#" "${2:-}"; WC_HAKU_ROOT="$2"; shift 2 ;;
+    --role) require_flag_val "$1" "$#" "${2:-}"; WC_ROLE="$2"; shift 2 ;;
+    --pacman-repo-config) require_flag_val "$1" "$#" "${2:-}"; WC_PACMAN_REPO_CONFIG="$2"; shift 2 ;;
+    --storage-config) require_flag_val "$1" "$#" "${2:-}"; WC_STORAGE_CONFIG="$2"; shift 2 ;;
+    --workstation-config) require_flag_val "$1" "$#" "${2:-}"; WC_WORKSTATION_CONFIG="$2"; shift 2 ;;
+    --converge-config) require_flag_val "$1" "$#" "${2:-}"; WC_CONVERGE_CONFIG="$2"; shift 2 ;;
+    --workspace-config) require_flag_val "$1" "$#" "${2:-}"; WC_WORKSPACE_CONFIG="$2"; shift 2 ;;
+    --only) require_flag_val "$1" "$#" "${2:-}"; WC_ONLY_SUBSYSTEMS="$2"; shift 2 ;;
+    --skip-packages) WC_SKIP_PACKAGES=true; shift ;;
     --layer) require_flag_val "$1" "$#" "${2:-}"; WC_LAYERS_RAW="$2"; WC_LAYERS_GIVEN=true; shift 2 ;;
     --sudoers-only) _set_only_mode "sudoers"; shift ;;
     --users-only) _set_only_mode "users"; shift ;;
@@ -279,6 +318,22 @@ if [[ -n "$WC_ONLY_MODE" && "$WC_LAYERS_GIVEN" == true ]]; then
   exit 2
 fi
 
+if [[ -n "$WC_PROFILES_FILE" ]]; then
+  profiles_load "$WC_PROFILES_FILE"
+  if [[ "$WC_VALIDATE_PROFILES_ONLY" == true ]]; then
+    log_ok "Esquema profiles.yaml válido (v${WC_PROFILES_SCHEMA_VERSION}, rol=${WC_ROLE_RESOLVED})."
+    exit 0
+  fi
+elif [[ "$WC_VALIDATE_PROFILES_ONLY" == true ]]; then
+  log_err "--validate-profiles requiere --profiles <path>."
+  exit 2
+fi
+
+if [[ -n "$WC_ONLY_SUBSYSTEMS" && -z "$WC_PROFILES_FILE" ]]; then
+  log_err "--only requiere --profiles <path>."
+  exit 2
+fi
+
 # Validar capas solicitadas
 WC_SELECTED_LAYERS=()
 parse_layers "$WC_LAYERS_RAW" WC_SELECTED_LAYERS
@@ -295,10 +350,51 @@ if is_real_system && [[ "$WC_DRY_RUN" == false && "$WC_CHECK_ONLY" == false && $
   exit 1
 fi
 
+_run_declarative_subsystems() {
+  local raw="${WC_ONLY_SUBSYSTEMS:-all}"
+  local -a requested=() resolved=()
+  local item=""
+  IFS=',' read -r -a requested <<< "$raw"
+  for item in "${requested[@]}"; do
+    case "$item" in
+      all) resolved+=(network pacman-repo keyring pacman-hooks packages) ;;
+      network|pacman-repo|keyring|pacman-hooks|packages) resolved+=("$item") ;;
+      *)
+        log_err "Subsistema desconocido en --only: '${item}' (válidos: network,pacman-repo,keyring,pacman-hooks,packages,all)."
+        exit 2
+        ;;
+    esac
+  done
+
+  # shellcheck source=../lib/system/network.sh
+  source "${WC_LIB_DIR}/system/network.sh"
+  # shellcheck source=../lib/system/pacman-repo.sh
+  source "${WC_LIB_DIR}/system/pacman-repo.sh"
+  # shellcheck source=../lib/system/keyring.sh
+  source "${WC_LIB_DIR}/system/keyring.sh"
+  # shellcheck source=../lib/system/pacman-hooks.sh
+  source "${WC_LIB_DIR}/system/pacman-hooks.sh"
+  # shellcheck source=../lib/system/packages.sh
+  source "${WC_LIB_DIR}/system/packages.sh"
+
+  for item in "${resolved[@]}"; do
+    case "$item" in
+      network) system_network_converge ;;
+      pacman-repo) system_pacman_repo_converge ;;
+      keyring) system_keyring_converge ;;
+      pacman-hooks) system_pacman_hooks_converge ;;
+      packages) system_packages_converge ;;
+    esac
+  done
+}
+
 # ------------------------------------------------------------------------------
 # Dispatch: solo sudoers (paso 0) o capas
 # ------------------------------------------------------------------------------
-if [[ -n "$WC_ONLY_MODE" ]]; then
+if [[ -n "$WC_PROFILES_FILE" && -z "$WC_ONLY_MODE" && "$WC_LAYERS_GIVEN" == false ]]; then
+  _run_declarative_subsystems
+  WC_SELECTED_LAYERS=()
+elif [[ -n "$WC_ONLY_MODE" ]]; then
   case "$WC_ONLY_MODE" in
     sudoers)
       echo ""

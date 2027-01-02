@@ -21,7 +21,9 @@ step_04_build_dir() {
   fi
 
   if is_real_system && command -v git >/dev/null 2>&1; then
-    if ! git -C / config --system --get-all safe.directory 2>/dev/null | grep -qxF "${WC_BUILD_DIR}/*"; then
+    local safe_dirs=""
+    safe_dirs="$(git -C / config --system --get-all safe.directory 2>/dev/null || true)"
+    if ! grep -qxF "${WC_BUILD_DIR}/*" <<< "$safe_dirs"; then
       log_change "Registrar safe.directory ${WC_BUILD_DIR}/*"
       record_change
       run_cmd git -C / config --system --add safe.directory "${WC_BUILD_DIR}/*"
@@ -180,7 +182,7 @@ step_04_omarchy_test_seed() {
     if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
       mkdir -p "${ot_home}/.config"
       if [[ -d "${WC_OMARCHY_SRC}/config/hypr" ]]; then
-        cp -r "${WC_OMARCHY_SRC}/config/hypr" "${ot_home}/.config/"
+        cp -R "${WC_OMARCHY_SRC}/config/hypr" "${ot_home}/.config/"
       fi
       chown -R omarchy-test:omarchy-test "${ot_home}"
     fi

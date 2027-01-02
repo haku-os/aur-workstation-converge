@@ -58,7 +58,9 @@ step_01_hardware() {
     return 0
   fi
 
-  if lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -qi 'intel'; then
+  local lspci_vga=""
+  lspci_vga="$(lspci 2>/dev/null | grep -iE 'vga|3d|display' || true)"
+  if grep -qi 'intel' <<< "$lspci_vga"; then
     local src="${WC_ASSETS_DIR%/}/etc/modprobe.d/i915.conf"
     local dst
     dst="$(path_join "etc/modprobe.d/i915.conf")"
@@ -420,7 +422,9 @@ sync_sddm_rice_fonts() {
   for w in Regular Light Medium; do
     target="${fonts_dir}/MapleMono-${w}.ttf"
     [[ -f "$target" && ! -L "$target" ]] && continue
-    src="$(fc-list : file 2>/dev/null | grep -i -m1 "MapleMono.*${w}\.ttf" | cut -d: -f1 || true)"
+    local fc_out=""
+    fc_out="$(fc-list : file 2>/dev/null || true)"
+    src="$(grep -i -m1 "MapleMono.*${w}\.ttf" <<< "$fc_out" | cut -d: -f1 || true)"
     [[ -n "$src" && -f "$src" ]] || continue
     if [[ ! -L "$target" || "$(readlink -f "$target" 2>/dev/null || true)" != "$(readlink -f "$src")" ]]; then
       log_change "Enlazar fuente SDDM Rice: MapleMono-${w}.ttf -> ${src}"

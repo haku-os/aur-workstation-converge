@@ -156,6 +156,7 @@ clavis_build_shared() {
   install_managed_file "/usr/bin/pj-niri-cargo-build.sh" "0755" "root:root"
 
   local url branch upstream dir
+  # shellcheck disable=SC2043
   for key in my_zsh_prompt; do
     url="$(_clavis_repo_field "$key" url)"
     branch="$(_clavis_repo_field "$key" branch)"

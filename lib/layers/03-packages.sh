@@ -99,7 +99,7 @@ step_03_webapps() {
       log_change "Instalar/actualizar ravn-webapps -> ${repo_ver}"
       record_change
       run_cmd pacman -S --needed --noconfirm ravn-webapps
-    elif pacman -Qlq ravn-webapps 2>/dev/null | grep -q '/netflix\.png$'; then
+    elif grep -q '/netflix\.png$' <<< "$(pacman -Qlq ravn-webapps 2>/dev/null || true)"; then
       log_change "Reinstalar ravn-webapps ${repo_ver} sin colisión de iconos"
       record_change
       run_cmd pacman -S --noconfirm ravn-webapps
@@ -107,7 +107,7 @@ step_03_webapps() {
       log_ok "ravn-webapps ${installed_ver} al día."
     fi
   elif [[ -n "${WC_WEBAPPS_PKGBUILD_DIR}" && -f "${WC_WEBAPPS_PKGBUILD_DIR}/PKGBUILD" ]]; then
-    if ! pacman -Qq ravn-webapps >/dev/null 2>&1 || pacman -Qlq ravn-webapps 2>/dev/null | grep -q '/netflix\.png$'; then
+    if ! pacman -Qq ravn-webapps >/dev/null 2>&1 || grep -q '/netflix\.png$' <<< "$(pacman -Qlq ravn-webapps 2>/dev/null || true)"; then
       log_change "Compilar ravn-webapps desde fallback ${WC_WEBAPPS_PKGBUILD_DIR}"
       record_change
       if [[ "${WC_DRY_RUN}" == false && "${WC_CHECK_ONLY}" == false ]]; then
