@@ -24,24 +24,10 @@ echo "================================================================"
 echo "  Actualizando Niri Desktop desde los forks (rama personal)       "
 echo "================================================================"
 
-# 1. Actualizar niri-edge
-if [ -d "$SRC_DIR/niri-edge" ]; then
-    echo ">> [1/7] Actualizando niri-edge..."
-    as_builder "cd '$SRC_DIR/niri-edge' && { git fetch origin && git merge --ff-only '@{u}'; } || echo 'Advertencia: no se pudo actualizar; se compila la versión local'"
-    /usr/bin/pj-niri-cargo-build.sh --src-dir "$SRC_DIR/niri-edge" --build-user "$BUILD_USER"
-    install -Dm755 "$SRC_DIR/niri-edge/target/release/niri" /usr/local/bin/niri
-fi
-
-# 2. Actualizar key-cli
-if [ -d "$SRC_DIR/key-cli" ]; then
-    echo ">> [2/7] Actualizando key-cli..."
-    as_builder "cd '$SRC_DIR/key-cli' && { git fetch origin && git merge --ff-only '@{u}'; } || echo 'Advertencia: no se pudo actualizar; se compila la versión local' && /usr/bin/python3 scripts/installer.py"
-    as_builder "cd '$SRC_DIR/key-cli' && /usr/bin/python3 scripts/installer.py --keyboard enable --acknowledge-keyboard-access --apply"
-    setcap 'cap_dac_read_search=ep' /usr/local/libexec/key-cli/key-cpu-power
-    if [ -f "$SRC_DIR/key-cli/completions/key.fish" ]; then
-        install -Dm644 "$SRC_DIR/key-cli/completions/key.fish" /usr/share/fish/vendor_completions.d/key.fish
-    fi
-fi
+# 1-2. Actualizar niri-edge, key-cli y clavis-fish-theme desde [haku-arch] (FHS /usr)
+echo ">> [1-2/7] Sincronizando niri-edge, key-cli y clavis-fish-theme vía pacman..."
+pacman -Sy --noconfirm
+pacman -S --needed --noconfirm niri-edge key-cli clavis-fish-theme
 
 # 3. Actualizar quickshell (Clavis Shell)
 if [ -d "$SRC_DIR/quickshell" ]; then
@@ -110,12 +96,7 @@ if [ -d "$SRC_DIR/quickshell" ]; then
     cmake --install "$HYPR_DIR/build"
 fi
 
-# 4. Actualizar clavis-fish-theme
-if [ -d "$SRC_DIR/clavis-fish-theme" ]; then
-    echo ">> [4/7] Actualizando clavis-fish-theme..."
-    as_builder "cd '$SRC_DIR/clavis-fish-theme' && { git fetch origin && git merge --ff-only '@{u}'; } || echo 'Advertencia: no se pudo actualizar; se compila la versión local' && cargo build --release --locked"
-    install -Dm755 "$SRC_DIR/clavis-fish-theme/target/release/clavis-fish-theme" /usr/local/bin/clavis-fish-theme
-fi
+# 4. clavis-fish-theme se gestiona vía pacman desde [haku-arch] (paso 1-2).
 
 # 5. Actualizar my_zsh_prompt (Prompt C++ para Zsh)
 if [ -d "$SRC_DIR/my_zsh_prompt" ]; then

@@ -68,8 +68,14 @@ step_04_nyxuri() {
     return 0
   fi
 
-  if [[ -n "${WC_NYXURI_REPO}" ]]; then
-    ensure_git_repo "${WC_NYXURI_REPO}" "${WC_BUILD_DIR}/nyxuri" "${WC_NYXURI_BRANCH}" "${WC_NYXURI_UPSTREAM}" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
+  if is_real_system && command -v pacman >/dev/null 2>&1; then
+    if ! pacman -Q nyxuri >/dev/null 2>&1; then
+      log_change "Instalar nyxuri desde [haku-arch] (FHS /usr)"
+      record_change
+      run_cmd pacman -S --needed --noconfirm nyxuri
+    else
+      log_ok "nyxuri ya instalado bajo /usr."
+    fi
   fi
   if [[ -n "${WC_NYXURI_UPSTREAM}" ]]; then
     ensure_git_repo "${WC_NYXURI_UPSTREAM}" "${WC_BUILD_DIR}/nyxuri-upstream" "main" "" "${WC_ADMIN_USER}" "${WC_SHARED_GROUP}"
